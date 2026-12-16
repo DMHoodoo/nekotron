@@ -84,7 +84,8 @@ input[type=checkbox] { width: auto; }
 #sessions tr.row:hover, #sessions tr.selected { background: #1b1f2c; }
 #sessions a, #support a { color: #acc8ff; }
 #support-heading { font-size: calc(14px * var(--u)); margin: 22px 0 0; }
-#no-ticket { margin-top: 12px; }
+#no-ticket, #older-toggle { margin-top: 12px; }
+#tickets-loading { margin: 12px 0 0; }
 #support { margin-top: 8px; }
 #support td { font-size: calc(13px * var(--u)); }
 .amber { color: #ffba71; }
@@ -102,6 +103,8 @@ input[type=checkbox] { width: auto; }
       <tbody id="sessions-body"></tbody>
     </table>
     <p id="sessions-empty" class="muted" hidden>No tickets are in progress.</p>
+    <p id="tickets-loading" class="muted" hidden></p>
+    <button id="older-toggle" type="button" class="link" hidden></button>
     <details id="no-ticket" hidden><summary id="no-ticket-summary"></summary><ul id="no-ticket-list"></ul></details>
     <h2 id="support-heading">Support requests</h2>
     <p id="support-unavailable" class="muted">Support requests unavailable</p>
@@ -192,7 +195,7 @@ let timer = null, pollSeconds = 3, loading = false, actionBusy = false;
 let assignmentChoices = '';
 let selectedContext = null;
 let overlayVersion = 0;
-let searchQuery = '', tableSignature = '', needsSignature = '';
+let searchQuery = '', showOlder = false, tableSignature = '', needsSignature = '';
 
 function toggleLegend(open = $('legend').hidden) {
   $('legend').hidden = !open;
@@ -265,6 +268,7 @@ function setSearchQuery(value) {
 }
 $('rail-close').addEventListener('click', closeRail);
 $('rail-backdrop').addEventListener('click', closeRail);
+$('older-toggle').addEventListener('click', () => { showOlder = !showOlder; render(); });
 $('search').addEventListener('input', event => setSearchQuery(event.target.value));
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
 function trapRailFocus(event) {
@@ -330,9 +334,11 @@ function ticketMatches(ticket, query) {
 }
 function sessionNodes() { return snapshot.nodes.filter(node => node.kind !== 'subagent'); }
 function ticketRows(now = new Date()) {
-  return (snapshot.tickets || [])
+  const rows = (snapshot.tickets || [])
     .filter(ticket => ticketMatches(ticket, searchQuery) && (searchQuery || ticketShown(ticket, now)))
-    .sort((a, b) => b.last - a.last);
+    .sort((a, b) => b.last - a.last), start = startOfToday(now);
+  const older = searchQuery ? [] : rows.filter(ticket => ticket.last < start);
+  return {shown: showOlder || searchQuery ? rows : rows.filter(ticket => ticket.last >= start), older: older.length};
 }
 function ticketlessNodes() {
   const ticketed = new Set((snapshot.tickets || []).flatMap(ticket => ticket.sessions.map(s => s.id)));
@@ -352,7 +358,7 @@ function ticketRow(ticket) {
   const latest = ticket.sessions[0], tr = html('tr', undefined, latest.id === selectedId ? 'row selected' : 'row');
   tr.addEventListener('click', () => selectNode(latest.id));
   const name = html('td'), session = html('td'), pick = html('button', latest.title || latest.id, 'link'), pr = prCell(ticket.pr);
-  name.append(link(ticket.name || ticket.url, ticket.url));
+  name.append(link(ticket.name || ticket.gid, ticket.url));
   session.append(pick);
   if (ticket.sessions.length > 1) session.append(html('span', ` +${ticket.sessions.length - 1}`, 'muted'));
   const prTd = html('td'); if (pr.text) prTd.append(link(pr.text, pr.url));
@@ -375,12 +381,16 @@ function groupedRows(rows) {
   });
 }
 function renderTable() {
-  const rows = ticketRows(), ticketless = ticketlessNodes();
-  const signature = JSON.stringify([rows, ticketless.map(node => [node.id, node.title]), selectedId, snapshot.support]);
+  const {shown: rows, older} = ticketRows(), ticketless = ticketlessNodes(), loading = snapshot.tickets_loading || 0;
+  const signature = JSON.stringify([rows, older, showOlder, loading, ticketless.map(node => [node.id, node.title]), selectedId, snapshot.support]);
   if (signature === tableSignature) return;
   tableSignature = signature;
   $('sessions-body').replaceChildren(...groupedRows(rows));
-  $('sessions-empty').hidden = rows.length > 0;
+  $('sessions-empty').hidden = rows.length > 0 || loading > 0;
+  $('tickets-loading').hidden = !loading;
+  $('tickets-loading').textContent = `Loading ${loading} tickets from Asana…`;
+  $('older-toggle').hidden = !older && !showOlder;
+  $('older-toggle').textContent = showOlder ? 'Hide older tickets' : `Show ${older} older tickets`;
   $('no-ticket').hidden = !ticketless.length;
   $('no-ticket-summary').textContent = `Sessions without a ticket (${ticketless.length})`;
   $('no-ticket-list').replaceChildren(...ticketless.map(node => {
@@ -408,7 +418,7 @@ function renderSupport() {
 function renderHeader() {
   if (snapshot.generated_at == null) { setStatusMessage('Waiting for the first snapshot…'); return; }
   const all = sessionNodes(), working = all.filter(node => node.state === 'working' || node.state === 'attention').length;
-  $('status').textContent = `${(snapshot.tickets || []).length} tickets · ${working} working · ${(snapshot.decisions || []).length} need you · ${ticketlessNodes().length} without a ticket`;
+  $('status').textContent = `${ticketRows().shown.length} tickets · ${working} working · ${(snapshot.decisions || []).length} need you · ${ticketlessNodes().length} without a ticket`;
 }
 function stateLine(node, now = Date.now() / 1000) {
   if (node.stalled) return 'stalled';

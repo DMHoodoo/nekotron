@@ -67,6 +67,10 @@ Click a row to open the existing detail panel.
       Session is the most recent session, with `+N` for the others. The PR and the machine come from that session.
       Last activity is the latest time any session touched the ticket.
     - Each group heading reads `Initiative (count)`. Groups sort A to Z. `No initiative` is last. Rows sort by last activity, newest first.
+    - The table shows tickets that a session touched since local midnight today. One line, `Show N older tickets`, shows the rest. Search ignores this limit.
+    - The board does not show a ticket row until Asana answers. Until then, one muted line reads `Loading N tickets from Asana…`.
+      If Asana fails for a ticket, the row shows the task gid as its name.
+      The board asks Asana about the newest tickets first.
     - A row whose Asana task is complete, or is in Closed or Merged to Master, shows until local midnight of its last activity.
     - Sessions with no ticket leave the table. A collapsed line `Sessions without a ticket (N)` lists them.
     - The Needs you strip and the search box stay. Search also matches the ticket name, section and initiative.

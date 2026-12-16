@@ -103,7 +103,7 @@ def _touch(facts, gid, epoch):
         facts.ticket_gids[gid] = epoch
 
 
-def _consume(line, facts, treat_dispatch_prompt_as_hassan):
+def _consume(line, facts, treat_dispatch_prompt_as_hassan, tickets_only=False):
     if not line.strip():
         return
     try:
@@ -113,6 +113,8 @@ def _consume(line, facts, treat_dispatch_prompt_as_hassan):
     if not isinstance(record, dict):
         return
     kind = record.get('type')
+    if tickets_only and kind != 'assistant':
+        return
     if kind == 'ai-title' and isinstance(record.get('aiTitle'), str):
         facts.title = record['aiTitle']
     content = _content(record)
@@ -132,7 +134,7 @@ def _consume(line, facts, treat_dispatch_prompt_as_hassan):
             facts.inbound.append((epoch, match.group(2)))
     tool_result = kind == 'user' and isinstance(content, list) and any(
         isinstance(block, dict) and block.get('type') == 'tool_result' for block in content)
-    if kind == 'assistant' or tool_result:
+    if (kind == 'assistant' or tool_result) and not tickets_only:
         facts.it_at = max(facts.it_at, epoch) if facts.it_at is not None else epoch
     if kind != 'assistant':
         return
@@ -148,6 +150,8 @@ def _consume(line, facts, treat_dispatch_prompt_as_hassan):
                 continue
             for url in _ASANA_URL.findall(text):
                 _touch(facts, _ticket_gid(url), epoch)
+            if tickets_only:
+                continue
             facts.last_said = text
             if not facts._has_tool:
                 facts.doing = text[:60]
@@ -163,6 +167,8 @@ def _consume(line, facts, treat_dispatch_prompt_as_hassan):
             if 'Asana' in block['name']:
                 for gid in _tool_gids(inputs):
                     _touch(facts, gid, epoch)
+            if tickets_only:
+                continue
             facts.doing = label
             facts._has_tool = True
             _move(facts, epoch, label)
@@ -201,6 +207,13 @@ def read_transcript(path: str, prev: TranscriptFacts | None = None, *,
         if start > facts.offset:
             fh.seek(start - 1)
             skip_fragment = fh.read(1) != b'\n'
+        if start > facts.offset:
+            # shortcut: skipped bytes yield tickets only, so other facts stay tail-bound.
+            fh.seek(facts.offset)
+            while fh.tell() < start:
+                line = fh.readline()
+                if b'Asana' in line or b'asana.com' in line:
+                    _consume(line, facts, treat_dispatch_prompt_as_hassan, tickets_only=True)
         fh.seek(start)
         data = fh.read(max(0, size - start))
         end = data.rfind(b'\n')

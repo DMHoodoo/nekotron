@@ -103,8 +103,7 @@ console.log(JSON.stringify({col0: body().map(row => cell(row, 0)),
   ticketless: $('no-ticket-list').children.map(text), summary: $('no-ticket-summary').textContent,
   status: text($('status'))}));
 """)
-        self.assertEqual(output['col0'], ['Alpha (2)', 'New', 'Old', 'Zeta (1)', 'Zed', 'No initiative (1)',
-                                          'https://app.asana.com/0/1/Bare'])
+        self.assertEqual(output['col0'], ['Alpha (2)', 'New', 'Old', 'Zeta (1)', 'Zed', 'No initiative (1)', 'Bare'])
         self.assertEqual(output['cells'], ['Doing', 'Beta  +2', '#42 · pass', 'laptop2', '1m ago'])
         self.assertEqual(output['links'], [['New', 'https://app.asana.com/0/1/New'],
                                            ['#42 · pass', 'https://github.com/TuleInc/nekotron/pull/42']])
@@ -124,8 +123,27 @@ const shown = body().map(row => cell(row, 0));
 $('search').value = 'closed old'; $('search').listeners.input({target: $('search')});
 console.log(JSON.stringify([shown, body().map(row => cell(row, 0))]));
 """)
-        self.assertEqual(output[0], ['X (4)', 'closed today', 'merged today', 'completed today', 'open old'])
+        self.assertEqual(output[0], ['X (3)', 'closed today', 'merged today', 'completed today'])
         self.assertEqual(output[1], ['X (1)', 'closed old'])
+
+    def test_older_open_tickets_hide_behind_a_toggle_and_pending_lookups_show_one_line(self):
+        output = run_page_js(self.TABLE_FIXTURE + """
+const t = (name, last) => ({name, gid: name, url: 'https://app.asana.com/0/1/' + name, initiative: 'X',
+  section: 'Doing', completed: false, host: 'local', last, sessions: [{id: 'a', title: 'A'}]});
+load([mk('a', 'working')]);
+snapshot.tickets = [t('today', now - 60), t('old', now - 5 * 86400)];
+snapshot.tickets_loading = 3;
+render();
+const before = [body().map(row => cell(row, 0)), $('older-toggle').textContent, $('tickets-loading').textContent, $('tickets-loading').hidden];
+$('older-toggle').click();
+const after = [body().map(row => cell(row, 0)), $('older-toggle').textContent];
+snapshot.tickets_loading = 0; render();
+console.log(JSON.stringify({before, after, hidden: $('tickets-loading').hidden, status: text($('status'))}));
+""")
+        self.assertEqual(output['before'], [['X (1)', 'today'], 'Show 1 older tickets', 'Loading 3 tickets from Asana…', False])
+        self.assertEqual(output['after'], [['X (2)', 'today', 'old'], 'Hide older tickets'])
+        self.assertTrue(output['hidden'])
+        self.assertTrue(output['status'].startswith('2 tickets'))
 
     def test_support_table_lists_requests_or_one_muted_line_when_unavailable(self):
         output = run_page_js(self.TABLE_FIXTURE + """
