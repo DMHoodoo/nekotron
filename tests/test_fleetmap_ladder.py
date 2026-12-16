@@ -14,6 +14,9 @@ sys.path.insert(0, str(ROOT / 'kitty'))
 from fleetmap.ladder import Ladder, never_prompted
 
 
+URL = 'https://github.com/TuleInc/glow-core/pull/42'
+
+
 class OneOffLadder(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix='fleetmap-ladder-')
@@ -64,7 +67,7 @@ class OneOffLadder(unittest.TestCase):
 
     def set_pr(self, state='OPEN', checks=None, draft=False):
         self.responses['gh']['stdout'] = json.dumps([{
-            'number': 42, 'state': state, 'isDraft': draft,
+            'number': 42, 'state': state, 'isDraft': draft, 'url': URL,
             'statusCheckRollup': checks,
         }])
         self.save()
@@ -81,14 +84,14 @@ class OneOffLadder(unittest.TestCase):
         self.set_pr(checks=[{'status': 'COMPLETED', 'conclusion': 'SUCCESS'}], draft=True)
         self.assertEqual(self.rung(), {
             'rung': 'pr', 'ahead': 0,
-            'pr': {'number': 42, 'state': 'OPEN', 'isDraft': True, 'checks': 'pass'},
+            'pr': {'number': 42, 'state': 'OPEN', 'isDraft': True, 'url': URL, 'checks': 'pass'},
         })
 
     def test_merged_pr_is_merged(self):
         self.set_pr(state='MERGED')
         self.assertEqual(self.rung(), {
             'rung': 'merged', 'ahead': 0,
-            'pr': {'number': 42, 'state': 'MERGED', 'isDraft': False, 'checks': 'none'},
+            'pr': {'number': 42, 'state': 'MERGED', 'isDraft': False, 'url': URL, 'checks': 'none'},
         })
 
     def test_closed_pr_does_not_advance_the_ladder(self):
@@ -207,7 +210,7 @@ class OneOffLadder(unittest.TestCase):
                        ['rev-list', '--count', 'origin/HEAD..HEAD']], calls)
         self.assertIn(['gh', str(self.worktree), [
             'pr', 'list', '--head', branch, '--state', 'all', '--json',
-            'number,state,isDraft,statusCheckRollup', '--limit', '1']], calls)
+            'number,state,isDraft,url,statusCheckRollup', '--limit', '1']], calls)
 
     def test_default_branch_is_resolved_once_per_worktree(self):
         self.rung()
