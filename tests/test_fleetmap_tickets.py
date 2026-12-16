@@ -14,7 +14,8 @@ class SupportKind(unittest.TestCase):
     def test_first_matching_rule_wins_case_insensitively(self):
         for name, want in (('Wrong COMMISSION on payday', 'Pay'), ('Need AE for handoff call', 'Handoff booking'),
                            ('Duplicate lead from bureau', 'Lead & data'), ('Call recording missing', 'Lead & data'),
-                           ('Reset role access', 'Access'), ('Terminate user', 'Access'),
+                           ('Reset role access', 'Access'), ('Terminate user', 'Access'), ("Remove Ethan's AE role once his pending handoffs are done", 'Access'),
+                           ('Give the SquadLead role to Eric', 'Access'),
                            ('Commisson typo', 'Pay'), ('Something else', 'Other'), ('', 'Other'), (None, 'Other')):
             with self.subTest(name=name):
                 self.assertEqual(support_kind({'name': name, 'section': 'Assigned'}), want)

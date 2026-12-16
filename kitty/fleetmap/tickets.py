@@ -6,9 +6,9 @@ import re
 # First match wins; case-insensitive on the ticket name.
 SUPPORT_KINDS = (
     ('Pay', r'commission|commisson|salary|bonus|payday|base pay|deduction|pay statement'),
+    ('Access', r'\brole\b|access|permission|terminat|deactivat'),
     ('Handoff booking', r'open slot|slot|reschedul|re-schedule|need ae|unable to book|handoff|hand off'),
     ('Lead & data', r'bureau|owner|lead|duplicate|outcome date|top-up|directline|crs|recording|call'),
-    ('Access', r'role|access|permission|terminat|deactivat'),
 )
 WORK_TYPES = ('Build', 'Support', 'Maintain', 'Lead')
 NEXT_ORDER = ('Reply', 'Close out', 'Stalled', 'Start', 'Working', 'Idle')
