@@ -84,6 +84,12 @@ class TranscriptReader(unittest.TestCase):
         self.assertEqual(self.tickets(record('user', [{'type': 'tool_result', 'content': [
             {'type': 'text', 'text': url}]}])), {})
 
+    def test_a_bulk_asana_call_over_three_tasks_touches_none(self):
+        self.assertEqual(set(self.tickets(
+            assistant_tool_use('mcp__claude_ai_Asana__update_tasks', {'tasks': [{'task': str(n)} for n in range(1, 5)]}),
+            assistant_tool_use('mcp__claude_ai_Asana__update_tasks', {'tasks': [{'task': '7'}, {'task': '8'}, {'task': '9'}]}))),
+            {'7', '8', '9'})
+
     def test_tickets_collect_every_task_with_its_last_touch(self):
         first, second = 'https://app.asana.com/0/1211444894509484/111', 'https://app.asana.com/1/9/project/1211444894509484/task/222'
         self.assertEqual(self.tickets(

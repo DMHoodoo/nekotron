@@ -165,7 +165,9 @@ def _consume(line, facts, treat_dispatch_prompt_as_hassan, tickets_only=False):
                              if key in inputs), '')
             label = block['name'] + ': ' + str(argument)[:60]
             if 'Asana' in block['name']:
-                for gid in _tool_gids(inputs):
+                gids = set(_tool_gids(inputs))
+                # A bulk call (re-parent, tag) names many tasks and works on none of them.
+                for gid in gids if len(gids) <= 3 else ():
                     _touch(facts, gid, epoch)
             if tickets_only:
                 continue

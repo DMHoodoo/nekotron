@@ -58,7 +58,7 @@ Click a row to open the existing detail panel.
 10. **Rows are tickets, grouped by initiative.** Hassan's ruling: "By initiative then -> Ticket".
     This decision replaces Decision 3 and the session rows. It makes Decision 9 permanent, so the toggle is removed.
     - A session holds a set of tickets, not one.
-      A ticket counts only when the assistant touched it: an Asana URL in assistant text, or a task gid in the input of an Asana tool call.
+      A ticket counts only when the assistant touched it: an Asana URL in assistant text, or a task gid in the input of an Asana tool call that names 3 tasks or fewer. A bulk call names many tasks and works on none of them.
       A URL in a user message, pasted text or a tool result does not count.
     - The table has one row per Ticket Triage task that a session worked on. Subagent work does not add rows.
       Asana decides membership. The board drops a task that is not in Ticket Triage.
