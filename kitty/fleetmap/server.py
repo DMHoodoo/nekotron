@@ -63,6 +63,44 @@ class _Handler(BaseHTTPRequestHandler):
                 return node
         raise ValueError('node_not_found')
 
+    def _ticket(self, gid):
+        for row in self.server.fleet._snapshot_copy().get('tickets') or []:
+            if row.get('gid') == gid:
+                return row
+        raise ValueError('ticket_not_found')
+
+    def _linked(self, ticket):
+        """Linked sessions that have a terminal to close, as snapshot nodes."""
+        ids = {session['id'] for session in ticket['sessions']}
+        nodes = []
+        for node in self.server.fleet._snapshot_copy().get('nodes', []):
+            if node['id'] in ids:
+                try:
+                    Actions.destination(node)
+                except ActionError:
+                    continue
+                nodes.append(node)
+        return nodes
+
+    def _describe_ticket_close(self, ticket):
+        nodes = self._linked(ticket)
+        others = {}
+        for row in self.server.fleet._snapshot_copy().get('tickets') or []:
+            if row['gid'] != ticket['gid'] and not row.get('completed'):
+                for session in row['sessions']:
+                    others.setdefault(session['id'], []).append(row['name'])
+        lines = [f'Move "{ticket["name"]}" to Closed and mark it complete.']
+        if (ticket.get('pr') or {}).get('state') == 'OPEN':
+            lines.append(f'Warning: its PR #{ticket["pr"]["number"]} is still open.')
+        if nodes:
+            lines.append('Close these sessions: ' + '; '.join(
+                node['title'] + (f' (also on {len(others[node["id"]])} other open tickets)'
+                                 if node['id'] in others else '') for node in nodes) + '.')
+            lines.append('Each Claude process ends; the transcripts stay resumable.')
+        else:
+            lines.append('No session is linked.')
+        return ' '.join(lines)
+
     def do_GET(self):
         # parse_request has checked the key before any route is reached.
         fleet = self.server.fleet
@@ -83,8 +121,51 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception as error:
                 result = {'ok': False, 'error': str(error)}
             self._json(result)
+        elif self.route.path == '/api/confirm-ticket':
+            try:
+                ticket = self._ticket(self.query.get('gid', [''])[0])
+                result = {'text': self._describe_ticket_close(ticket),
+                          'tokens': {node['id']: fleet.confirm(node) for node in self._linked(ticket)}}
+            except Exception as error:
+                result = {'ok': False, 'error': str(error)}
+            self._json(result)
         else:
             self._json({'ok': False, 'error': 'Not found'}, status=404)
+
+    def _write_ticket(self, body):
+        """The four Asana writes, composed. A failed write stops the rest and closes no session."""
+        fleet = self.server.fleet
+        asana, gid, op = fleet.collector.asana, body.get('gid'), body.get('op')
+        if not isinstance(gid, str) or not gid:
+            raise ValueError('gid must be a nonempty string')
+        if op == 'section':
+            asana.move(gid, body.get('value'))
+        elif op == 'worktype':
+            asana.set_work_type(gid, body.get('value'))
+        elif op == 'take':
+            asana.assign(gid, unassigned_ok=True)
+            asana.set_work_type(gid, 'Support', unassigned_ok=True)
+            asana.move(gid, 'Assigned', unassigned_ok=True)
+        elif op == 'close':
+            nodes = self._linked(self._ticket(gid)) if self._known(gid) else []
+            tokens = body.get('tokens') if isinstance(body.get('tokens'), dict) else {}
+            for node in nodes:
+                fleet.validate_confirmation(tokens.get(node['id']), node)
+            asana.move(gid, 'Closed', unassigned_ok=True)
+            asana.complete(gid, unassigned_ok=True)
+            errors = []
+            for node in nodes:
+                try:
+                    fleet.actions.close(node)
+                except Exception as error:
+                    errors.append(f'{node["title"]}: {error}')
+            return {'ok': True, 'closed': len(nodes) - len(errors), 'errors': errors}
+        else:
+            raise ValueError('Unknown ticket operation')
+        return {'ok': True}
+
+    def _known(self, gid):
+        return any(row.get('gid') == gid for row in self.server.fleet._snapshot_copy().get('tickets') or [])
 
     def _body(self):
         length = int(self.headers.get('Content-Length', '0'))
@@ -98,7 +179,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         # Authentication precedes body reads and all side effects.
         fleet = self.server.fleet
-        if self.route.path not in ('/api/action', '/api/assign', '/api/promote',
+        if self.route.path not in ('/api/action', '/api/assign', '/api/promote', '/api/ticket',
                                    '/api/move', '/api/stage', '/api/broadcast', '/api/open-plan'):
             self._json({'ok': False, 'error': 'Not found'}, status=404)
             return
@@ -128,6 +209,8 @@ class _Handler(BaseHTTPRequestHandler):
                 else:
                     output = getattr(fleet.actions, action)(*args)
                     result = {'ok': True, 'output': output or ''}
+            elif self.route.path == '/api/ticket':
+                result = self._write_ticket(body)
             elif self.route.path in ('/api/promote', '/api/move', '/api/stage'):
                 node = self._node(body.get('node'))
                 fields = {'/api/promote': ('project', 'slice', 'stage'),

@@ -23,6 +23,7 @@ from fleetmap.actions import ActionError, Actions
 from fleetmap.clusters import load, stage_for
 from fleetmap import clusters
 from fleetmap import server
+from fleetmap.asana import AsanaClient, PROJECT, SECTIONS, WORK_TYPE_FIELD, WORK_TYPES
 
 
 NODE = {'kind': 'claude', 'cluster': 'Review', 'id': 'local:sid:s1', 'host': 'local', 'hosting': 'orca', 'terminal': 'term_one'}
@@ -64,9 +65,12 @@ class StubActions:
     def send(self, node, text):
         self.calls.append(('send', node, text))
 
+    close_error = ActionError('terminal_not_found')
+
     def close(self, node):
         self.calls.append(('close', node))
-        raise ActionError('terminal_not_found')
+        if self.close_error:
+            raise self.close_error
 
     def broadcast(self, nodes, text):
         return Actions.broadcast(self, nodes, text)
@@ -270,6 +274,116 @@ class FleetMapHTTP(unittest.TestCase):
         close.assert_called_once_with(NODE)
         self.assertFalse(self.json_request('/api/action', body={
             'node': NODE['id'], 'action': 'close', 'token': tokens[0]})['ok'])
+
+    def asana(self, **task):
+        """A real client over a mock transport. The guard read answers `task`; every other request is recorded."""
+        calls = []
+        guard = {'assignee': {'gid': 'ME'}, 'memberships': [{'project': {'gid': PROJECT}}]}
+        guard.update(task)
+
+        class Opener:
+            def open(self_, request, timeout=None):
+                if '/users/me' in request.full_url:
+                    return io.BytesIO(b'{"data": {"gid": "ME"}}')
+                calls.append((request.get_method(), request.full_url.split('/api/1.0')[1],
+                              json.loads(request.data) if request.data else None))
+                return io.BytesIO(json.dumps({'data': guard}).encode())
+        env = self.base / 'asana.env'
+        env.write_text('ASANA_PAT_TOKEN=secret\n')
+        self.collector.asana = AsanaClient(env, Opener(), time.monotonic)
+        return [c for c in calls], calls
+
+    def ticket_state(self, **extra):
+        other = dict(NODE, id='local:sid:two', title='Two', terminal='term_two')
+        row = dict({'gid': '9', 'name': 'Fix it', 'sessions': [{'id': NODE['id'], 'title': 'One'},
+                                                              {'id': 'local:sid:two', 'title': 'Two'}],
+                    'pr': {'number': 5, 'state': 'OPEN'}}, **extra)
+        elsewhere = {'gid': '10', 'name': 'Other', 'sessions': [{'id': 'local:sid:two', 'title': 'Two'}]}
+        self.wait_for_snapshot()
+        with self.instance._lock:
+            self.instance._snapshot = {'nodes': [dict(NODE, title='One'), other], 'edges': [], 'generated_at': 124,
+                                       'tickets': [row, elsewhere]}
+
+    def ticket_post(self, **body):
+        return self.json_request('/api/ticket', body=body)
+
+    def test_ticket_write_outside_ticket_triage_is_refused_and_sends_nothing(self):
+        _, calls = self.asana(memberships=[{'project': {'gid': '5'}}])
+        for body in ({'op': 'section', 'value': 'Closed'}, {'op': 'worktype', 'value': 'Build'},
+                     {'op': 'take'}, {'op': 'close'}):
+            result = self.ticket_post(gid='9', **body)
+            self.assertEqual(result, {'ok': False, 'error': 'The task is not in Ticket Triage'})
+        self.assertEqual([c for c in calls if c[2]], [])
+
+    def test_ticket_write_on_a_task_assigned_to_another_person_is_refused(self):
+        _, calls = self.asana(assignee={'gid': 'OTHER'})
+        for body in ({'op': 'section', 'value': 'Closed'}, {'op': 'take'}, {'op': 'close'}):
+            result = self.ticket_post(gid='9', **body)
+            self.assertEqual(result, {'ok': False, 'error': 'The task is assigned to someone else'})
+        self.assertEqual([c for c in calls if c[2]], [])
+
+    def test_unassigned_task_allows_take_and_close_but_not_a_plain_move(self):
+        _, calls = self.asana(assignee=None)
+        self.assertFalse(self.ticket_post(gid='9', op='section', value='Closed')['ok'])
+        self.assertFalse(self.ticket_post(gid='9', op='worktype', value='Build')['ok'])
+        self.assertEqual([c for c in calls if c[2]], [])
+        self.assertTrue(self.ticket_post(gid='9', op='take')['ok'])
+
+    def test_take_assigns_sets_support_and_moves_to_assigned(self):
+        _, calls = self.asana(assignee=None)
+        self.ticket_post(gid='9', op='take')
+        self.assertEqual([c for c in calls if c[2]], [
+            ('PUT', '/tasks/9', {'data': {'assignee': 'ME'}}),
+            ('PUT', '/tasks/9', {'data': {'custom_fields': {WORK_TYPE_FIELD: WORK_TYPES['Support']}}}),
+            ('POST', f'/sections/{SECTIONS["Assigned"]}/addTask', {'data': {'task': '9'}})])
+
+    def test_section_and_work_type_writes_and_their_bad_input(self):
+        _, calls = self.asana()
+        self.assertTrue(self.ticket_post(gid='9', op='section', value='In Progress')['ok'])
+        self.assertTrue(self.ticket_post(gid='9', op='worktype', value='Lead')['ok'])
+        self.assertEqual([c for c in calls if c[2]], [
+            ('POST', f'/sections/{SECTIONS["In Progress"]}/addTask', {'data': {'task': '9'}}),
+            ('PUT', '/tasks/9', {'data': {'custom_fields': {WORK_TYPE_FIELD: WORK_TYPES['Lead']}}})])
+        self.assertFalse(self.ticket_post(gid='9', op='section', value='Nowhere')['ok'])
+        self.assertFalse(self.ticket_post(gid='', op='section', value='Closed')['ok'])
+        self.assertEqual(self.ticket_post(gid='9', op='bogus'), {'ok': False, 'error': 'Unknown ticket operation'})
+
+    def test_confirm_ticket_names_the_sessions_and_warns_about_an_open_pr(self):
+        self.ticket_state()
+        confirmation = self.json_request('/api/confirm-ticket?gid=9')
+        self.assertEqual(set(confirmation['tokens']), {NODE['id'], 'local:sid:two'})
+        for part in ('"Fix it"', 'Closed', 'PR #5 is still open', 'One', 'Two (also on 1 other open tickets)'):
+            self.assertIn(part, confirmation['text'])
+        self.assertFalse(self.json_request('/api/confirm-ticket?gid=404')['ok'])
+
+    def test_close_out_closes_each_linked_session_after_the_writes_and_needs_its_tokens(self):
+        self.ticket_state()
+        self.actions.close_error = None
+        _, calls = self.asana()
+        tokens = self.json_request('/api/confirm-ticket?gid=9')['tokens']
+        short = dict(tokens)
+        del short['local:sid:two']
+        self.assertFalse(self.ticket_post(gid='9', op='close', tokens=short)['ok'])
+        self.assertEqual(([c for c in calls if c[2]], [c for c in self.actions.calls if c[0] == 'close']), ([], []))
+        tokens = self.json_request('/api/confirm-ticket?gid=9')['tokens']
+        result = self.ticket_post(gid='9', op='close', tokens=tokens)
+        self.assertEqual(result, {'ok': True, 'closed': 2, 'errors': []})
+        self.assertEqual([c for c in calls if c[2]], [
+            ('POST', f'/sections/{SECTIONS["Closed"]}/addTask', {'data': {'task': '9'}}),
+            ('PUT', '/tasks/9', {'data': {'completed': True}})])
+        self.assertEqual([c[1]['id'] for c in self.actions.calls if c[0] == 'close'], [NODE['id'], 'local:sid:two'])
+
+    def test_failed_write_closes_no_session_and_reports_a_failed_close_per_session(self):
+        self.ticket_state()
+        self.asana(assignee={'gid': 'OTHER'})
+        tokens = self.json_request('/api/confirm-ticket?gid=9')['tokens']
+        self.assertFalse(self.ticket_post(gid='9', op='close', tokens=tokens)['ok'])
+        self.assertEqual([c for c in self.actions.calls if c[0] == 'close'], [])
+        self.asana()
+        self.actions.close_error = ActionError('gone')
+        tokens = self.json_request('/api/confirm-ticket?gid=9')['tokens']
+        result = self.ticket_post(gid='9', op='close', tokens=tokens)
+        self.assertEqual((result['ok'], result['closed'], result['errors']), (True, 0, ['One: gone', 'Two: gone']))
 
     def test_promote_and_move_update_pin_and_stage(self):
         self.wait_for_snapshot()

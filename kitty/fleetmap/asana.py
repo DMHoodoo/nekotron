@@ -1,23 +1,26 @@
 from __future__ import annotations
 
-"""Read Ticket Triage task names from Asana. GET only; never raises."""
+"""Ticket Triage reads (never raise) and the four guarded writes."""
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import time
 import urllib.request
+from urllib.parse import quote
 
 ENV_PATH = Path.home() / '.config' / 'nekotron' / 'asana.env'
 INITIATIVE_FIELD = '1218105409667296'
 WORK_TYPE_FIELD = '1221597216125504'
 PROJECT = '1211444894509484'
-NEW_SECTION = '1211444894509485'
-SUPPORT_FIELD = '1211264792226770'
-FIELDS = ('name,permalink_url,completed,assignee.gid,memberships.project.gid,memberships.section.name,'
-          'custom_fields.gid,custom_fields.enum_value.name')
-SUPPORT_FIELDS = ('name,permalink_url,created_at,created_by.name,assignee.gid,assignee.name,'
-                  'memberships.project.gid,memberships.section.gid,memberships.section.name,'
-                  'custom_fields.gid,custom_fields.display_value')
-SUPPORT_PAGES = 20
+SECTIONS = {'Backlog': '1214463235639574', 'New': '1211444894509485',
+            'Blocked': '1214652258598662', 'Assigned': '1211445016375683',
+            'In Progress': '1214087278398943', 'Pending Review': '1214652258598663',
+            'Merged to Master': '1218203108147171', 'Closed': '1211445015690773'}
+WORK_TYPES = {'Build': '1221597216125505', 'Support': '1221597216125506',
+              'Maintain': '1221597123919809', 'Lead': '1221597123919810'}
+FIELDS = ('name,permalink_url,created_at,completed,assignee.gid,memberships.project.gid,'
+          'memberships.section.name,custom_fields.gid,custom_fields.enum_value.name')
+PAGES = 30
 HIT_TTL, MISS_TTL, TIMEOUT = 300, 60, 5
 
 
@@ -30,6 +33,10 @@ def _token(path):
     except OSError:
         pass
     return None
+
+
+class AsanaError(RuntimeError):
+    """A write was refused or failed."""
 
 
 class AsanaClient:
@@ -66,54 +73,91 @@ class AsanaClient:
         return self._cached('me', lambda token: self._get(
             'https://app.asana.com/api/1.0/users/me?opt_fields=gid', token)['data']['gid'])
 
-    def lookup(self, gid):
-        """Task name, initiative, work type, Ticket Triage section and URL, or None on failure.
+    def tickets(self):
+        """Hassan's open tickets, plus those completed today, and unassigned New or Support ones; None on failure.
 
-        `member` is False when the task is not in Ticket Triage; `mine` is False when
-        it is assigned to someone else or nobody, and None when the owner is unknown.
+        One paged project list. Each task has `member` True (the list holds only Ticket Triage tasks).
         """
         me = self.me()
+        today = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+        since = quote(today.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+
+        def enum(task, field):
+            found = next((f for f in task.get('custom_fields') or [] if f.get('gid') == field), None) or {}
+            return (found.get('enum_value') or {}).get('name')
 
         def load(token):
-            data = self._get(f'https://app.asana.com/api/1.0/tasks/{gid}?opt_fields={FIELDS}',
-                             token)['data']
-            def enum(gid):
-                field = next((f for f in data.get('custom_fields') or [] if f.get('gid') == gid), None) or {}
-                return (field.get('enum_value') or {}).get('name')
-            membership = next((m for m in data.get('memberships') or []
-                               if (m.get('project') or {}).get('gid') == PROJECT), None)
-            return {'name': data['name'], 'url': data['permalink_url'],
-                    'initiative': enum(INITIATIVE_FIELD), 'work_type': enum(WORK_TYPE_FIELD),
-                    'section': ((membership or {}).get('section') or {}).get('name'),
-                    'completed': bool(data.get('completed')), 'member': membership is not None,
-                    'mine': None if me is None else (data.get('assignee') or {}).get('gid') == me}
-        return self._cached(gid, load)
-
-    def support(self):
-        """Open support requests assigned to the token owner or to nobody, oldest first, or None on failure."""
-        me = self.me()
-
-        def load(token):
+            if me is None:
+                raise AsanaError('unknown token owner')
             url = (f'https://app.asana.com/api/1.0/projects/{PROJECT}/tasks'
-                   f'?completed_since=now&limit=100&opt_fields={SUPPORT_FIELDS}')
+                   f'?completed_since={since}&limit=100&opt_fields={FIELDS}')
             rows = []
-            for _ in range(SUPPORT_PAGES):
+            for _ in range(PAGES):
                 page = self._get(url, token)
                 for task in page['data']:
                     membership = next((m for m in task.get('memberships') or []
                                        if (m.get('project') or {}).get('gid') == PROJECT), {})
-                    section = membership.get('section') or {}
-                    flagged = any(f.get('gid') == SUPPORT_FIELD and f.get('display_value')
-                                  for f in task.get('custom_fields') or [])
+                    section = (membership.get('section') or {}).get('name')
+                    work_type = enum(task, WORK_TYPE_FIELD)
                     assignee = (task.get('assignee') or {}).get('gid')
-                    if (section.get('gid') == NEW_SECTION or flagged) and assignee in (None, me):
-                        rows.append({'name': task['name'], 'url': task['permalink_url'],
-                                     'requester': (task.get('created_by') or {}).get('name'),
-                                     'section': section.get('name'),
-                                     'assignee': (task.get('assignee') or {}).get('name'),
-                                     'created_at': task['created_at']})
+                    if assignee == me or (assignee is None and (section == 'New' or work_type == 'Support')):
+                        rows.append({'gid': task['gid'], 'name': task['name'], 'url': task['permalink_url'],
+                                     'initiative': enum(task, INITIATIVE_FIELD), 'work_type': work_type,
+                                     'section': section, 'completed': bool(task.get('completed')),
+                                     'assignee': assignee, 'created_at': task.get('created_at')})
                 url = (page.get('next_page') or {}).get('uri')
                 if not url:
                     break
-            return sorted(rows, key=lambda row: row['created_at'])
-        return self._cached('support', load)
+            return rows
+        return self._cached('tickets', load)
+
+    def forget(self, gid):
+        """Drop a task from the cache so the next read asks Asana again."""
+        self._cache.pop('tickets', None)
+        self._cache.pop(gid, None)
+
+    def _send(self, method, path, body, token):
+        request = urllib.request.Request(
+            f'https://app.asana.com/api/1.0{path}', data=json.dumps({'data': body}).encode(), method=method,
+            headers={'Authorization': f'Bearer {token}', 'Accept': 'application/json',
+                     'Content-Type': 'application/json'})
+        with self.opener.open(request, timeout=TIMEOUT) as response:
+            return json.load(response)
+
+    def _write(self, gid, method, path, body, unassigned_ok):
+        """Refuse a task outside Ticket Triage or assigned to someone else, then write."""
+        token, me = _token(self.env_path), self.me()
+        if not token or me is None:
+            raise AsanaError('No Asana token')
+        if not str(gid).isdigit():
+            raise AsanaError('Bad task id')
+        task = self._get(f'https://app.asana.com/api/1.0/tasks/{gid}'
+                         '?opt_fields=assignee.gid,memberships.project.gid', token)['data']
+        if not any((m.get('project') or {}).get('gid') == PROJECT for m in task.get('memberships') or []):
+            raise AsanaError('The task is not in Ticket Triage')
+        assignee = (task.get('assignee') or {}).get('gid')
+        if assignee != me and not (assignee is None and unassigned_ok):
+            raise AsanaError('The task is assigned to someone else' if assignee else 'The task has no assignee')
+        try:
+            self._send(method, path, body, token)
+        except OSError as error:
+            raise AsanaError(f'Asana write failed: {error}') from error
+        finally:
+            self.forget(gid)
+
+    def complete(self, gid, unassigned_ok=False):
+        self._write(gid, 'PUT', f'/tasks/{gid}', {'completed': True}, unassigned_ok)
+
+    def move(self, gid, section, unassigned_ok=False):
+        if section not in SECTIONS:
+            raise AsanaError(f'Unknown section: {section}')
+        self._write(gid, 'POST', f'/sections/{SECTIONS[section]}/addTask', {'task': str(gid)}, unassigned_ok)
+
+    def assign(self, gid, unassigned_ok=False):
+        self._write(gid, 'PUT', f'/tasks/{gid}', {'assignee': self.me()}, unassigned_ok)
+
+    def set_work_type(self, gid, name, unassigned_ok=False):
+        if name not in WORK_TYPES:
+            raise AsanaError(f'Unknown work type: {name}')
+        self._write(gid, 'PUT', f'/tasks/{gid}',
+                    {'custom_fields': {WORK_TYPE_FIELD: WORK_TYPES[name]}}, unassigned_ok)
