@@ -86,70 +86,95 @@ const cell = (row, index) => text(row.children[index]);
 const body = () => $('sessions-body').children;
 """
 
-    def test_table_sorts_by_status_then_activity_and_hides_idle(self):
+    def test_rows_group_by_initiative_then_ticket_and_show_the_ticket_cells(self):
         output = run_page_js(self.TABLE_FIXTURE + """
-load([mk('idle', 'idle'), mk('done', 'done', {done_at: now - 10}), mk('old', 'working', {it_at: now - 600, you_at: null}),
-  mk('new', 'working'), mk('stalled', 'working', {stalled: true}), mk('ask', 'attention'),
-  mk('sub', 'working', {kind: 'subagent'}), mk('yesterday', 'done', {done_at: now - 3 * 86400}),
-  mk('stale activity', 'done', {done_at: now, it_at: now - 3 * 86400, you_at: now - 3 * 86400}),
-  mk('no activity', 'done', {done_at: now, it_at: null, you_at: null})]);
-const shown = body().map(row => cell(row, 0));
-const toggle = [$('idle-toggle').textContent, $('idle-toggle').hidden, text($('status'))];
-$('idle-toggle').click();
-console.log(JSON.stringify({shown, toggle, all: body().length, after: $('idle-toggle').textContent,
+const t = (name, initiative, extra = {}) => Object.assign({gid: name, name, url: 'https://app.asana.com/0/1/' + name,
+  initiative, section: 'Doing', completed: false, host: 'local', last: now - 60, pr: null,
+  sessions: [{id: 'a', title: 'Alpha session'}]}, extra);
+load([mk('a', 'working'), mk('b', 'working'), mk('idle', 'idle'), mk('sub', 'working', {kind: 'subagent'})]);
+snapshot.tickets = [t('Zed', 'Zeta'), t('Old', 'Alpha', {last: now - 600}), t('New', 'Alpha', {host: 'laptop2',
+  sessions: [{id: 'b', title: 'Beta'}, {id: 'a', title: 'Alpha session'}, {id: 'c', title: 'Gamma'}],
+  pr: {number: 42, state: 'OPEN', checks: 'pass', url: 'https://github.com/TuleInc/nekotron/pull/42'}}),
+  t('Bare', null, {name: null, sessions: [{id: 'a', title: 'Alpha session'}]})];
+render();
+const links = row => descendants(row).filter(el => el.tagName === 'a').map(el => [text(el), el.attributes.href]);
+console.log(JSON.stringify({col0: body().map(row => cell(row, 0)),
+  cells: [1, 2, 3, 4, 5].map(i => cell(body()[1], i)), links: links(body()[1]),
+  ticketless: $('no-ticket-list').children.map(text), summary: $('no-ticket-summary').textContent,
   status: text($('status'))}));
 """)
-        self.assertEqual(output['shown'], ['ask', 'stalled', 'new', 'old', 'done'])
-        self.assertEqual(output['toggle'], ['Show 4 idle', False, '3 working · 0 need you · 4 idle (hidden)'])
-        self.assertEqual((output['all'], output['after']), (9, 'Hide idle'))
-        self.assertEqual(output['status'], '3 working · 0 need you · 4 idle')
+        self.assertEqual(output['col0'], ['Alpha (2)', 'New', 'Old', 'Zeta (1)', 'Zed', 'No initiative (1)', 'Bare'])
+        self.assertEqual(output['cells'], ['Doing', 'Beta  +2', '#42 · pass', 'laptop2', '1m ago'])
+        self.assertEqual(output['links'], [['New', 'https://app.asana.com/0/1/New'],
+                                           ['#42 · pass', 'https://github.com/TuleInc/nekotron/pull/42']])
+        self.assertEqual((output['ticketless'], output['summary']), (['idle'], 'Sessions without a ticket (1)'))
+        self.assertEqual(output['status'], '4 tickets · 2 working · 0 need you · 1 without a ticket')
 
-    def test_table_cells_show_ticket_initiative_pr_machine_and_subagents(self):
+    def test_closed_ticket_shows_until_local_midnight_of_its_last_activity(self):
         output = run_page_js(self.TABLE_FIXTURE + """
-load([mk('a', 'working', {host: 'laptop2', subagents_shown: 2,
-    ticket: {name: 'Fleet map table', url: 'https://app.asana.com/0/1/9', initiative: 'Nekotron'},
-    ladder: {rung: 'pr', ahead: 0, pr: {number: 42, state: 'OPEN', isDraft: false, checks: 'pass',
-      url: 'https://github.com/TuleInc/nekotron/pull/42'}}}),
-  mk('b', 'working'), mk('c', 'working', {ticket: {url: 'https://app.asana.com/0/1/7'}})]);
-const links = row => descendants(row).filter(el => el.tagName === 'a').map(el => [text(el), el.attributes.href]);
-const rows = Object.fromEntries(body().map(row => [cell(row, 0).trim().split(' ')[0], row]));
-console.log(JSON.stringify({a: body().map(row => [0, 1, 2, 3, 4, 5, 6].map(i => cell(row, i))),
-  links: body().map(links), none: byClass(body()[1], 'amber').map(text)}));
+const t = (name, extra) => Object.assign({name, url: 'https://app.asana.com/0/1/' + name, initiative: 'X',
+  section: 'Doing', completed: false, host: 'local', last: now - 60, sessions: [{id: 'a', title: 'A'}]}, extra);
+load([mk('a', 'working')]);
+snapshot.tickets = [t('open old', {last: now - 5 * 86400}), t('closed today', {section: 'Closed'}),
+  t('merged today', {section: 'Merged to Master'}), t('completed today', {completed: true}),
+  t('closed old', {completed: true, last: now - 3 * 86400})];
+render();
+const shown = body().map(row => cell(row, 0));
+$('search').value = 'closed old'; $('search').listeners.input({target: $('search')});
+console.log(JSON.stringify([shown, body().map(row => cell(row, 0))]));
 """)
-        rows = {row[0].split(' ')[0]: row for row in output['a']}
-        self.assertEqual(rows['a'], ['a  +2 subagents', 'Fleet map table', 'Nekotron', 'Working', '#42 · pass', 'laptop2', '1m ago'])
-        self.assertEqual(rows['b'][1:3] + rows['b'][5:], ['No ticket', '', 'This Mac', '1m ago'])
-        self.assertEqual(output['links'][0], [['Fleet map table', 'https://app.asana.com/0/1/9'],
-                                              ['#42 · pass', 'https://github.com/TuleInc/nekotron/pull/42']])
-        self.assertEqual(output['links'][2], [['https://app.asana.com/0/1/7', 'https://app.asana.com/0/1/7']])
-        self.assertEqual(output['none'], ['No ticket'])
+        self.assertEqual(output[0], ['X (3)', 'closed today', 'merged today', 'completed today'])
+        self.assertEqual(output[1], ['X (1)', 'closed old'])
 
-    def test_group_toggle_shows_one_heading_per_initiative_and_remembers_the_choice(self):
+    def test_older_open_tickets_hide_behind_a_toggle_and_pending_lookups_show_one_line(self):
         output = run_page_js(self.TABLE_FIXTURE + """
-const t = initiative => ({url: 'https://app.asana.com/0/1/9', initiative});
-load([mk('x1', 'working', {ticket: t('Zeta')}), mk('n1', 'working'), mk('a1', 'working', {ticket: t('Alpha')}),
-  mk('x2', 'done', {done_at: now - 10, ticket: t('Zeta')}), mk('idle', 'idle', {ticket: t('Alpha')})]);
-const flat = body().map(row => cell(row, 0));
-$('group-toggle').click();
-const grouped = body().map(row => cell(row, 0));
-console.log(JSON.stringify({flat, grouped, saved: localStorage['fleetmap.group']}));
+const t = (name, last) => ({name, gid: name, url: 'https://app.asana.com/0/1/' + name, initiative: 'X',
+  section: 'Doing', completed: false, host: 'local', last, sessions: [{id: 'a', title: 'A'}]});
+load([mk('a', 'working')]);
+snapshot.tickets = [t('today', now - 60), t('old', now - 5 * 86400)];
+snapshot.tickets_loading = 3;
+render();
+const before = [body().map(row => cell(row, 0)), $('older-toggle').textContent, $('tickets-loading').textContent, $('tickets-loading').hidden];
+$('older-toggle').click();
+const after = [body().map(row => cell(row, 0)), $('older-toggle').textContent];
+snapshot.tickets_loading = 0; render();
+console.log(JSON.stringify({before, after, hidden: $('tickets-loading').hidden, status: text($('status'))}));
 """)
-        self.assertEqual(output['flat'], ['x1', 'n1', 'a1', 'x2'])
-        self.assertEqual(output['grouped'], ['Alpha (1)', 'a1', 'Zeta (2)', 'x1', 'x2', 'No initiative (1)', 'n1'])
-        self.assertEqual(output['saved'], '1')
+        self.assertEqual(output['before'], [['X (1)', 'today'], 'Show 1 older tickets', 'Loading 3 tickets from Asana…', False])
+        self.assertEqual(output['after'], [['X (2)', 'today', 'old'], 'Hide older tickets'])
+        self.assertTrue(output['hidden'])
+        self.assertTrue(output['status'].startswith('2 tickets'))
+
+    def test_support_table_lists_requests_or_one_muted_line_when_unavailable(self):
+        output = run_page_js(self.TABLE_FIXTURE + """
+load([]);
+const down = [$('support-unavailable').hidden, $('support').hidden];
+snapshot.support = [{name: 'Fix login', url: 'https://app.asana.com/0/1/5', requester: 'Rep One', section: 'New',
+    assignee: null, created_at: new Date((now - 3 * 3600) * 1000).toISOString()},
+  {name: 'Reset', url: 'https://app.asana.com/0/1/6', requester: 'Rep Two', section: 'Doing',
+    assignee: 'Ann', created_at: new Date((now - 2 * 86400) * 1000).toISOString()}];
+render();
+console.log(JSON.stringify({down, text: text($('support-unavailable')), up: [$('support-unavailable').hidden, $('support').hidden],
+  rows: $('support-body').children.map(row => row.children.map(text)),
+  amber: byClass($('support-body').children[0], 'amber').map(text)}));
+""")
+        self.assertEqual(output['down'], [False, True])
+        self.assertEqual(output['up'], [True, False])
+        self.assertEqual(output['rows'][0], ['Fix login', 'Rep One', 'New', 'Unassigned', '3h'])
+        self.assertEqual(output['rows'][1][3:], ['Ann', '2d'])
+        self.assertEqual(output['amber'], ['Unassigned'])
+
+    def test_search_shows_a_matching_ticket_less_session(self):
+        output = run_page_js(self.TABLE_FIXTURE + """
+load([mk('quiet one', 'idle'), mk('busy', 'working')]);
+$('search').value = 'quiet'; $('search').listeners.input({target: $('search')});
+console.log(JSON.stringify($('no-ticket-list').children.map(text)));
+""")
+        self.assertEqual(output, ['quiet one'])
 
     def test_header_counts_need_you_from_the_decision_rows(self):
         output = self.run_decision_js("console.log(JSON.stringify(text($('status'))));")
         self.assertIn('1 need you', output)
-
-    def test_search_shows_a_matching_idle_row(self):
-        output = run_page_js(self.TABLE_FIXTURE + """
-load([mk('quiet one', 'idle'), mk('busy', 'working')]);
-const before = body().length;
-$('search').value = 'quiet'; $('search').listeners.input({target: $('search')});
-console.log(JSON.stringify([before, body().map(row => cell(row, 0))]));
-""")
-        self.assertEqual(output, [1, ['quiet one']])
 
     def test_needs_you_section_hides_when_empty_and_opens_the_decision(self):
         output = self.run_decision_js("""
@@ -337,7 +362,7 @@ snapshot = {generated_at: Date.now() / 1000, hosts: [{name: 'local'}], clusters:
   nodes: list, edges: []};
 render();
 const statusText = () => text($('status')).replace(/\\s+/g, ' ').trim();
-const rows = () => $('sessions-body').children.map(row => text(row.children[0]));
+const rows = () => $('no-ticket-list').children.map(text);
 const type = value => { $('search').value = value; $('search').listeners.input({target: $('search')}); };
 """
 
@@ -367,11 +392,11 @@ const ok = async () => JSON.parse(JSON.stringify(reply));
   console.log(JSON.stringify(stage)); process.exit(0);
 })();
 """)
-        self.assertEqual(output['initial'], '2 working · 0 need you · 1 idle (hidden)')
+        self.assertEqual(output['initial'], '0 tickets · 2 working · 0 need you · 3 without a ticket')
         self.assertEqual(output['paused'], 'Paused while hidden')
-        self.assertEqual(output['afterPause'], '1 working · 0 need you · 0 idle (hidden)')
+        self.assertEqual(output['afterPause'], '0 tickets · 1 working · 0 need you · 1 without a ticket')
         self.assertIn('Connection error', output['error'])
-        self.assertEqual(output['afterError'], '1 working · 0 need you · 0 idle (hidden)')
+        self.assertEqual(output['afterError'], '0 tickets · 1 working · 0 need you · 1 without a ticket')
 
     def test_search_matches_the_repository_name_as_well_as_the_worktree_name(self):
         output = run_page_js(self.SEARCH_FIXTURE + """
@@ -401,7 +426,7 @@ console.log(JSON.stringify({focused, stolen, prevented, query: searchQuery, valu
         self.assertEqual(output['query'], '')
         self.assertEqual(output['value'], '')
         self.assertEqual(output['filtered'], ['Fix PR 6897 flaky test'])
-        self.assertEqual(len(output['rows']), 2)
+        self.assertEqual(len(output['rows']), 3)
 
     def test_rail_repo_row_shows_the_repository_name(self):
         output = run_page_js(self.FOLD_FIXTURE + """

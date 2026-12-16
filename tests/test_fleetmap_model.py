@@ -68,6 +68,9 @@ class FakeAsana:
         self.asked.append(gid)
         return self.answer
 
+    def support(self):
+        return [{'name': 'Help'}]
+
 
 class PrimedCollector(Collector):
     """Fixture driver explicitly refreshes slow sources before asserting joined facts."""
@@ -735,7 +738,7 @@ class SnapshotAssembler(unittest.TestCase):
     def test_snapshot_contract_and_transcript_fields(self):
         snap = self.collector().snapshot()
         self.assertEqual(set(snap), {'generated_at', 'hosts', 'nodes', 'edges', 'runs', 'clusters',
-                                     'decisions', 'rejected_projections',
+                                     'decisions', 'rejected_projections', 'tickets', 'tickets_loading', 'support',
                                      'unattributed_rejections'})
         self.assertEqual(snap['generated_at'], NOW)
         self.assertEqual(snap['hosts'][0], dict(name='local', label='This Mac', reachable=True,
@@ -747,7 +750,7 @@ class SnapshotAssembler(unittest.TestCase):
             'worktree', 'branch', 'hosting', 'model', 'ctx_pct', 'cost', 'moves',
             'terminal', 'tmux', 'kitty_window', 'kitty_pid', 'subagents_total', 'subagents_shown',
             'stalled', 'ladder', 'stage', 'cluster_source', 'activity_changed_at',
-            'transcript_offset', 'last_output_at', 'run', 'pin_overridden', 'ticket', 'done_at'})
+            'transcript_offset', 'last_output_at', 'run', 'pin_overridden', 'done_at'})
         self.assertEqual((node['title'], node['purpose'], node['doing'], node['last_said']),
                          ('Handoff scheduling run', 'Review PR 6869 under run 20261007',
                           'SendMessage: PR Review', 'Review complete. The checks passed.'))
@@ -1098,29 +1101,58 @@ class SnapshotAssembler(unittest.TestCase):
         node = self.node(collector.snapshot())
         self.assertEqual((node['title'], node['purpose'], node['you_at']), ('Chief', 'New purpose', NOW))
 
-    def with_ticket(self, answer):
+    def with_ticket(self, answer, *urls):
         with self.transcript.open('a') as output:
-            output.write(json.dumps({'type': 'user', 'timestamp': '2026-10-19T10:09:30Z', 'message': {
-                'content': 'Ticket https://app.asana.com/0/1211444894509484/777'}}) + '\n')
+            output.write(json.dumps({'type': 'assistant', 'timestamp': '2026-10-19T10:09:30Z', 'message': {
+                'content': [{'type': 'text', 'text': ' '.join(
+                    f'https://app.asana.com/0/1211444894509484/{gid}' for gid in urls or ['777'])}]}}) + '\n')
         asana = FakeAsana(answer)
         collector = PrimedCollector(self.orca, config_path=self.config, sessions=lambda: self.local,
                                     tmux_sessions=lambda: {}, asana=asana,
                                     providers=[DirectoryProvider(self.base / 'progress')])
         collector.snapshot()
         collector.refresh_slow()
-        return self.node(collector.snapshot()), asana
+        return collector.snapshot(), asana
 
-    def test_ticket_comes_from_the_slow_lookup(self):
-        answer = {'name': 'Fleet map', 'initiative': 'Nekotron', 'url': 'https://app.asana.com/0/1/777'}
-        node, asana = self.with_ticket(answer)
-        self.assertEqual((node['ticket'], asana.asked), (answer, ['777']))
+    def test_one_ticket_row_per_touched_task_from_the_slow_lookup(self):
+        answer = {'name': 'Fleet map', 'initiative': 'Nekotron', 'url': 'https://app.asana.com/0/1/777',
+                  'section': 'Doing', 'completed': False, 'member': True}
+        snap, asana = self.with_ticket(answer, '777', '888')
+        self.assertEqual(sorted(asana.asked), ['777', '888'])
+        row = snap['tickets'][0]
+        self.assertEqual((len(snap['tickets']), row['name'], row['section'], row['host'],
+                          [s['id'] for s in row['sessions']], row['last']),
+                         (2, 'Fleet map', 'Doing', 'local', [self.node(snap)['id']],
+                          datetime.fromisoformat('2026-10-19T10:09:30+00:00').timestamp()))
+        self.assertEqual((snap['support'], snap['tickets_loading']), ([{'name': 'Help'}], 0))
 
-    def test_ticket_falls_back_to_the_bare_url_without_a_lookup_answer(self):
-        node, _ = self.with_ticket(None)
-        self.assertEqual(node['ticket'], {'url': 'https://app.asana.com/0/1211444894509484/777'})
+    def test_ticket_row_falls_back_to_the_gid_as_text_without_a_lookup_answer(self):
+        snap, _ = self.with_ticket(None)
+        self.assertEqual([(r['url'], r['name']) for r in snap['tickets']],
+                         [('https://app.asana.com/0/1211444894509484/777', '777')])
 
-    def test_no_ticket_url_leaves_the_ticket_empty(self):
-        self.assertIsNone(self.node(self.collector().snapshot())['ticket'])
+    def test_tickets_wait_for_the_lookup_and_the_newest_look_up_first(self):
+        with self.transcript.open('a') as output:
+            for gid, stamp in (('111', '10:01'), ('222', '10:05')):
+                output.write(json.dumps({'type': 'assistant', 'timestamp': f'2026-10-19T{stamp}:00Z', 'message': {
+                    'content': [{'type': 'text', 'text': f'https://app.asana.com/0/1211444894509484/{gid}'}]}}) + '\n')
+        asana = FakeAsana({'name': 'N', 'member': True})
+        collector = PrimedCollector(self.orca, config_path=self.config, sessions=lambda: self.local,
+                                    tmux_sessions=lambda: {}, asana=asana,
+                                    providers=[DirectoryProvider(self.base / 'progress')])
+        collector.snapshot()
+        snap = collector.snapshot()
+        self.assertEqual((snap['tickets'], snap['tickets_loading']), ([], 2))
+        collector.refresh_slow()
+        self.assertEqual(asana.asked, ['222', '111'])
+        self.assertEqual(collector.snapshot()['tickets_loading'], 0)
+
+    def test_ticket_outside_ticket_triage_has_no_row(self):
+        snap, _ = self.with_ticket({'name': 'Other', 'member': False})
+        self.assertEqual(snap['tickets'], [])
+
+    def test_no_ticket_url_gives_no_ticket_row(self):
+        self.assertEqual(self.collector().snapshot()['tickets'], [])
 
     def test_done_at_keeps_the_first_done_time_and_clears_after(self):
         collector = self.collector()

@@ -71,26 +71,58 @@ class TranscriptReader(unittest.TestCase):
         self.copy = Path(self.tmp.name) / 'session.jsonl'
         shutil.copyfile(FIX, self.copy)
 
-    def ticket(self, *records):
+    def tickets(self, *records):
         path = Path(self.tmp.name) / 'ticket.jsonl'
         path.write_text(''.join(json.dumps(r) + '\n' for r in records), encoding='utf-8')
-        return read_transcript(path).ticket_gid
+        return read_transcript(path).ticket_gids
 
-    def test_ticket_gid_from_prompt_reply_and_tool_result(self):
+    def test_tickets_count_assistant_urls_only(self):
         url = 'https://app.asana.com/0/1211444894509484/111'
-        self.assertEqual(self.ticket(record('user', 'Work on ' + url)), '111')
-        self.assertEqual(self.ticket(record('assistant', [{'type': 'text', 'text': 'Ticket ' + url}])), '111')
-        self.assertEqual(self.ticket(record('user', [{'type': 'tool_result', 'content': [{'type': 'text', 'text': url}]}])), '111')
+        said = record('assistant', [{'type': 'text', 'text': 'Ticket ' + url}])
+        self.assertEqual(self.tickets(said), {'111': iso('2026-10-19T10:09:00Z')})
+        self.assertEqual(self.tickets(record('user', 'Work on ' + url)), {})
+        self.assertEqual(self.tickets(record('user', [{'type': 'tool_result', 'content': [
+            {'type': 'text', 'text': url}]}])), {})
 
-    def test_ticket_gid_keeps_the_first_url(self):
-        self.assertEqual(self.ticket(
-            record('user', 'https://app.asana.com/1/9/project/1211444894509484/task/222'),
-            record('user', 'https://app.asana.com/0/1211444894509484/333')), '222')
+    def test_a_bulk_asana_call_over_three_tasks_touches_none(self):
+        self.assertEqual(set(self.tickets(
+            assistant_tool_use('mcp__claude_ai_Asana__update_tasks', {'tasks': [{'task': str(n)} for n in range(1, 5)]}),
+            assistant_tool_use('mcp__claude_ai_Asana__update_tasks', {'tasks': [{'task': '7'}, {'task': '8'}, {'task': '9'}]}))),
+            {'7', '8', '9'})
 
-    def test_ticket_gid_skips_other_projects_and_missing_urls(self):
-        self.assertIsNone(self.ticket(record('user', 'https://app.asana.com/0/555/444 no ticket')))
-        self.assertEqual(self.ticket(record('user', 'https://app.asana.com/0/555/444 https://app.asana.com/1/9/task/666')), '666')
-        self.assertIsNone(self.ticket(record('user', 'plain text')))
+    def test_tickets_collect_every_task_with_its_last_touch(self):
+        first, second = 'https://app.asana.com/0/1211444894509484/111', 'https://app.asana.com/1/9/project/1211444894509484/task/222'
+        self.assertEqual(self.tickets(
+            record('assistant', [{'type': 'text', 'text': first + ' ' + second}], '2026-10-19T10:00:00Z'),
+            record('assistant', [{'type': 'text', 'text': first}], '2026-10-19T11:00:00Z')),
+            {'111': iso('2026-10-19T11:00:00Z'), '222': iso('2026-10-19T10:00:00Z')})
+
+    def test_tickets_skip_other_projects(self):
+        self.assertEqual(self.tickets(record('assistant', [{'type': 'text', 'text':
+            'https://app.asana.com/0/555/444 https://app.asana.com/1/9/task/666'}])),
+            {'666': iso('2026-10-19T10:09:00Z')})
+
+    def test_tickets_come_from_asana_tool_inputs_only(self):
+        self.assertEqual(set(self.tickets(
+            assistant_tool_use('mcp__claude_ai_Asana__get_task', {'task_id': '1'}),
+            assistant_tool_use('mcp__claude_ai_Asana__update_tasks', {'tasks': [{'task': '2'}, '3']}),
+            assistant_tool_use('mcp__claude_ai_Asana__add_comment', {'task_gid': 4}),
+            assistant_tool_use('Bash', {'task_id': '5'}),
+            assistant_tool_use('mcp__claude_ai_Asana__get_task', {'task_id': 'abc'}))),
+            {'1', '2', '3', '4'})
+
+    def test_tickets_before_the_tail_are_found_but_other_facts_stay_tail_bound(self):
+        path = Path(self.tmp.name) / 'long.jsonl'
+        lines = [record('user', 'Purpose'),
+                 assistant_tool_use('mcp__claude_ai_Asana__add_comment', {'task_id': '9'}, '2026-10-19T10:01:00Z'),
+                 record('assistant', [{'type': 'text', 'text': 'early words'}], '2026-10-19T10:02:00Z')]
+        lines += [record('assistant', [{'type': 'text', 'text': 'x' * 200}], '2026-10-19T10:03:00Z')] * 20
+        path.write_text(''.join(json.dumps(r) + '\n' for r in lines), encoding='utf-8')
+        with patch('fleetmap.transcript.TAIL_BYTES', 1000):
+            facts = read_transcript(path)
+        self.assertEqual(facts.ticket_gids, {'9': iso('2026-10-19T10:01:00Z')})
+        self.assertEqual(facts.last_said, 'x' * 200)
+        self.assertNotIn('early words', [m[1] for m in facts.moves])
 
     def test_first_read_extracts_all_fields(self):
         f = read_transcript(FIX)
@@ -177,14 +209,9 @@ class TranscriptReader(unittest.TestCase):
         self.copy.write_bytes(b'')
         append_line(self.copy, {'type': 'ai-title', 'aiTitle': 'Handoff scheduling run'})
         append_line(self.copy, record('user', 'Review PR 6869 under run 20261007', '2026-10-19T10:00:00Z'))
-        header_size = self.copy.stat().st_size
         append_line(self.copy, record('user', [{'type': 'tool_result', 'content': 'x' * (6 * 1024 * 1024)}]))
         append_line(self.copy, assistant_tool_use('Read', {'file_path': '/tail'}))
-        real_open = builtins.open
-        reads = []
-        with patch('builtins.open', side_effect=lambda *a, **kw: ObservedFile(real_open(*a, **kw), reads)):
-            f = read_transcript(self.copy, treat_dispatch_prompt_as_hassan=False)
-        self.assertLessEqual(sum(size for _, size in reads), header_size + 4 * 1024 * 1024 + 1)
+        f = read_transcript(self.copy, treat_dispatch_prompt_as_hassan=False)
         self.assertEqual(f.purpose, 'Review PR 6869 under run 20261007')
         self.assertEqual(f.title, 'Handoff scheduling run')
         self.assertEqual(f.doing, 'Read: /tail')

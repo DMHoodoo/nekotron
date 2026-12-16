@@ -24,7 +24,7 @@ class TranscriptFacts:
     moves: list[tuple[float, str]] = field(default_factory=list)
     outbound: list[tuple[float, str]] = field(default_factory=list)
     inbound: list[tuple[float, str]] = field(default_factory=list)
-    ticket_gid: str | None = None
+    ticket_gids: dict[str, float] = field(default_factory=dict)
     offset: int = 0
     # These flags survive tail gaps and polls, including files with no purpose yet.
     _human_prompt_seen: bool = field(default=False, repr=False)
@@ -87,15 +87,25 @@ def _ticket_gid(url):
     return match.group(2)
 
 
-def _consume(line, facts, treat_dispatch_prompt_as_hassan):
+_TASK_KEYS = ('task_id', 'task', 'task_gid')
+
+
+def _tool_gids(inputs):
+    """Task gids named in an Asana tool call's input."""
+    values = [inputs.get(key) for key in _TASK_KEYS]
+    for item in inputs.get('tasks') if isinstance(inputs.get('tasks'), list) else []:
+        values += [item.get(key) for key in _TASK_KEYS] if isinstance(item, dict) else [item]
+    return [str(value) for value in values if isinstance(value, (str, int)) and str(value).isdigit()]
+
+
+def _touch(facts, gid, epoch):
+    if gid and epoch > facts.ticket_gids.get(gid, 0):
+        facts.ticket_gids[gid] = epoch
+
+
+def _consume(line, facts, treat_dispatch_prompt_as_hassan, tickets_only=False):
     if not line.strip():
         return
-    if facts.ticket_gid is None:
-        text = line.decode('utf-8', 'replace') if isinstance(line, bytes) else line
-        for url in _ASANA_URL.findall(text):
-            facts.ticket_gid = _ticket_gid(url)
-            if facts.ticket_gid:
-                break
     try:
         record = json.loads(line)
     except (ValueError, UnicodeDecodeError):
@@ -103,6 +113,8 @@ def _consume(line, facts, treat_dispatch_prompt_as_hassan):
     if not isinstance(record, dict):
         return
     kind = record.get('type')
+    if tickets_only and kind != 'assistant':
+        return
     if kind == 'ai-title' and isinstance(record.get('aiTitle'), str):
         facts.title = record['aiTitle']
     content = _content(record)
@@ -122,7 +134,7 @@ def _consume(line, facts, treat_dispatch_prompt_as_hassan):
             facts.inbound.append((epoch, match.group(2)))
     tool_result = kind == 'user' and isinstance(content, list) and any(
         isinstance(block, dict) and block.get('type') == 'tool_result' for block in content)
-    if kind == 'assistant' or tool_result:
+    if (kind == 'assistant' or tool_result) and not tickets_only:
         facts.it_at = max(facts.it_at, epoch) if facts.it_at is not None else epoch
     if kind != 'assistant':
         return
@@ -136,6 +148,10 @@ def _consume(line, facts, treat_dispatch_prompt_as_hassan):
             text = block['text']
             if not text:
                 continue
+            for url in _ASANA_URL.findall(text):
+                _touch(facts, _ticket_gid(url), epoch)
+            if tickets_only:
+                continue
             facts.last_said = text
             if not facts._has_tool:
                 facts.doing = text[:60]
@@ -148,6 +164,13 @@ def _consume(line, facts, treat_dispatch_prompt_as_hassan):
                              ('description', 'to', 'file_path', 'command', 'pattern')
                              if key in inputs), '')
             label = block['name'] + ': ' + str(argument)[:60]
+            if 'Asana' in block['name']:
+                gids = set(_tool_gids(inputs))
+                # A bulk call (re-parent, tag) names many tasks and works on none of them.
+                for gid in gids if len(gids) <= 3 else ():
+                    _touch(facts, gid, epoch)
+            if tickets_only:
+                continue
             facts.doing = label
             facts._has_tool = True
             _move(facts, epoch, label)
@@ -166,7 +189,8 @@ def read_transcript(path: str, prev: TranscriptFacts | None = None, *,
     """
     facts = (TranscriptFacts.empty() if prev is None else
              replace(prev, moves=list(prev.moves), outbound=list(prev.outbound),
-                     inbound=list(prev.inbound)))
+                     inbound=list(prev.inbound),
+                     ticket_gids=dict(prev.ticket_gids)))
     with open(path, 'rb') as fh:
         size = os.fstat(fh.fileno()).st_size
         if prev is None:
@@ -185,6 +209,13 @@ def read_transcript(path: str, prev: TranscriptFacts | None = None, *,
         if start > facts.offset:
             fh.seek(start - 1)
             skip_fragment = fh.read(1) != b'\n'
+        if start > facts.offset:
+            # shortcut: skipped bytes yield tickets only, so other facts stay tail-bound.
+            fh.seek(facts.offset)
+            while fh.tell() < start:
+                line = fh.readline()
+                if b'Asana' in line or b'asana.com' in line:
+                    _consume(line, facts, treat_dispatch_prompt_as_hassan, tickets_only=True)
         fh.seek(start)
         data = fh.read(max(0, size - start))
         end = data.rfind(b'\n')
