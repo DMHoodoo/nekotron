@@ -90,3 +90,14 @@ Click a row to open the existing detail panel.
 - The run-status, gate and stage views of the 2026-10-21 revision. The detail panel keeps them.
 
 12. **Both tables show only Hassan's tickets** (Ruling Hassan 2026-12-16). The ticket table keeps a ticket only when its Asana assignee is the token owner. The support table keeps requests assigned to the token owner or to nobody, so new requests still show for triage.
+
+13. **A Work type bar** sits above the ticket table (Ruling Hassan 2026-12-16).
+    - The Asana custom field Work type has the values Build, Support, Maintain and Lead. Only Hassan's tickets have a value.
+    - The bar shows one button for each value, in this order: Build, Support, Maintain, Lead. Each button shows its count.
+    - A count covers the ticket rows that the table shows now, after the older-ticket limit and the search.
+    - A ticket with no value counts as `Not set`. The bar shows that button only when its count is more than 0.
+    - A click on a button filters the table to that value. A second click clears the filter. The button of the active filter shows as pressed.
+    - The browser remembers the choice.
+    - The table keeps its grouping by initiative. It has no Work type column.
+    - The Support requests table does not change.
+    Why: Hassan asks how much of his work is build, support, maintenance and lead work. One click answers it.
