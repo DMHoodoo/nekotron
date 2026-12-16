@@ -90,7 +90,9 @@ const body = () => $('sessions-body').children;
         output = run_page_js(self.TABLE_FIXTURE + """
 load([mk('idle', 'idle'), mk('done', 'done', {done_at: now - 10}), mk('old', 'working', {it_at: now - 600, you_at: null}),
   mk('new', 'working'), mk('stalled', 'working', {stalled: true}), mk('ask', 'attention'),
-  mk('sub', 'working', {kind: 'subagent'}), mk('yesterday', 'done', {done_at: now - 3 * 86400})]);
+  mk('sub', 'working', {kind: 'subagent'}), mk('yesterday', 'done', {done_at: now - 3 * 86400}),
+  mk('stale activity', 'done', {done_at: now, it_at: now - 3 * 86400, you_at: now - 3 * 86400}),
+  mk('no activity', 'done', {done_at: now, it_at: null, you_at: null})]);
 const shown = body().map(row => cell(row, 0));
 const toggle = [$('idle-toggle').textContent, $('idle-toggle').hidden, text($('status'))];
 $('idle-toggle').click();
@@ -98,9 +100,9 @@ console.log(JSON.stringify({shown, toggle, all: body().length, after: $('idle-to
   status: text($('status'))}));
 """)
         self.assertEqual(output['shown'], ['ask', 'stalled', 'new', 'old', 'done'])
-        self.assertEqual(output['toggle'], ['Show 2 idle', False, '3 working · 1 need you · 2 idle (hidden)'])
-        self.assertEqual((output['all'], output['after']), (7, 'Hide idle'))
-        self.assertEqual(output['status'], '3 working · 1 need you · 2 idle')
+        self.assertEqual(output['toggle'], ['Show 4 idle', False, '3 working · 0 need you · 4 idle (hidden)'])
+        self.assertEqual((output['all'], output['after']), (9, 'Hide idle'))
+        self.assertEqual(output['status'], '3 working · 0 need you · 4 idle')
 
     def test_table_cells_show_ticket_initiative_pr_machine_and_subagents(self):
         output = run_page_js(self.TABLE_FIXTURE + """
@@ -121,6 +123,10 @@ console.log(JSON.stringify({a: body().map(row => [0, 1, 2, 3, 4, 5, 6].map(i => 
                                               ['#42 · pass', 'https://github.com/TuleInc/nekotron/pull/42']])
         self.assertEqual(output['links'][2], [['https://app.asana.com/0/1/7', 'https://app.asana.com/0/1/7']])
         self.assertEqual(output['none'], ['No ticket'])
+
+    def test_header_counts_need_you_from_the_decision_rows(self):
+        output = self.run_decision_js("console.log(JSON.stringify(text($('status'))));")
+        self.assertIn('1 need you', output)
 
     def test_search_shows_a_matching_idle_row(self):
         output = run_page_js(self.TABLE_FIXTURE + """

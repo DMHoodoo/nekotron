@@ -323,7 +323,9 @@ function rowStatus(node) {
 function startOfToday(now) { return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000; }
 function isShown(node, now) {
   const status = rowStatus(node);
-  return status !== 'Idle' && (status !== 'Done' || node.done_at == null || node.done_at >= startOfToday(now));
+  if (status !== 'Done') return status !== 'Idle';
+  const start = startOfToday(now), touched = lastTouched(node);
+  return touched != null && touched >= start && (node.done_at == null || node.done_at >= start);
 }
 function sessionNodes() { return snapshot.nodes.filter(node => node.kind !== 'subagent'); }
 function sessionRows(now = new Date()) {
@@ -379,7 +381,7 @@ function renderHeader() {
   if (snapshot.generated_at == null) { setStatusMessage('Waiting for the first snapshot…'); return; }
   const all = sessionNodes(), now = new Date(), count = status => all.filter(node => rowStatus(node) === status).length;
   const hidden = all.filter(node => !isShown(node, now)).length;
-  $('status').textContent = `${count('Working') + count('Stalled')} working · ${count('Needs you')} need you · ${hidden} idle${showIdle ? '' : ' (hidden)'}`;
+  $('status').textContent = `${count('Working') + count('Stalled')} working · ${(snapshot.decisions || []).length} need you · ${hidden} idle${showIdle ? '' : ' (hidden)'}`;
 }
 function stateLine(node, now = Date.now() / 1000) {
   if (node.stalled) return 'stalled';
