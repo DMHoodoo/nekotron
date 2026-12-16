@@ -11,9 +11,9 @@ INITIATIVE_FIELD = '1218105409667296'
 PROJECT = '1211444894509484'
 NEW_SECTION = '1211444894509485'
 SUPPORT_FIELD = '1211264792226770'
-FIELDS = ('name,permalink_url,completed,memberships.project.gid,memberships.section.name,'
+FIELDS = ('name,permalink_url,completed,assignee.gid,memberships.project.gid,memberships.section.name,'
           'custom_fields.gid,custom_fields.enum_value.name')
-SUPPORT_FIELDS = ('name,permalink_url,created_at,created_by.name,assignee.name,'
+SUPPORT_FIELDS = ('name,permalink_url,created_at,created_by.name,assignee.gid,assignee.name,'
                   'memberships.project.gid,memberships.section.gid,memberships.section.name,'
                   'custom_fields.gid,custom_fields.display_value')
 SUPPORT_PAGES = 20
@@ -60,11 +60,19 @@ class AsanaClient:
         self._cache[key] = (now + (HIT_TTL if value is not None else MISS_TTL), value)
         return value
 
+    def me(self):
+        """The token owner's user gid, or None on failure."""
+        return self._cached('me', lambda token: self._get(
+            'https://app.asana.com/api/1.0/users/me?opt_fields=gid', token)['data']['gid'])
+
     def lookup(self, gid):
         """Task name, initiative, Ticket Triage section and URL, or None on failure.
 
-        `member` is False when the task is not in Ticket Triage.
+        `member` is False when the task is not in Ticket Triage; `mine` is False when
+        it is assigned to someone else or nobody, and None when the owner is unknown.
         """
+        me = self.me()
+
         def load(token):
             data = self._get(f'https://app.asana.com/api/1.0/tasks/{gid}?opt_fields={FIELDS}',
                              token)['data']
@@ -75,11 +83,14 @@ class AsanaClient:
             return {'name': data['name'], 'url': data['permalink_url'],
                     'initiative': (field.get('enum_value') or {}).get('name'),
                     'section': ((membership or {}).get('section') or {}).get('name'),
-                    'completed': bool(data.get('completed')), 'member': membership is not None}
+                    'completed': bool(data.get('completed')), 'member': membership is not None,
+                    'mine': None if me is None else (data.get('assignee') or {}).get('gid') == me}
         return self._cached(gid, load)
 
     def support(self):
-        """Open support requests, oldest first, or None on failure."""
+        """Open support requests assigned to the token owner or to nobody, oldest first, or None on failure."""
+        me = self.me()
+
         def load(token):
             url = (f'https://app.asana.com/api/1.0/projects/{PROJECT}/tasks'
                    f'?completed_since=now&limit=100&opt_fields={SUPPORT_FIELDS}')
@@ -92,7 +103,8 @@ class AsanaClient:
                     section = membership.get('section') or {}
                     flagged = any(f.get('gid') == SUPPORT_FIELD and f.get('display_value')
                                   for f in task.get('custom_fields') or [])
-                    if section.get('gid') == NEW_SECTION or flagged:
+                    assignee = (task.get('assignee') or {}).get('gid')
+                    if (section.get('gid') == NEW_SECTION or flagged) and assignee in (None, me):
                         rows.append({'name': task['name'], 'url': task['permalink_url'],
                                      'requester': (task.get('created_by') or {}).get('name'),
                                      'section': section.get('name'),

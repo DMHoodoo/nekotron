@@ -1147,6 +1147,10 @@ class SnapshotAssembler(unittest.TestCase):
         self.assertEqual(asana.asked, ['222', '111'])
         self.assertEqual(collector.snapshot()['tickets_loading'], 0)
 
+    def test_ticket_assigned_to_someone_else_has_no_row(self):
+        snap, _ = self.with_ticket({'name': 'Theirs', 'member': True, 'mine': False})
+        self.assertEqual(snap['tickets'], [])
+
     def test_ticket_outside_ticket_triage_has_no_row(self):
         snap, _ = self.with_ticket({'name': 'Other', 'member': False})
         self.assertEqual(snap['tickets'], [])

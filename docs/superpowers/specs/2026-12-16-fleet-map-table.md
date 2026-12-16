@@ -88,3 +88,5 @@ Click a row to open the existing detail panel.
 - Writing to Asana or to a session from the table.
 - An initiative view. The Ticket Triage **By Initiative** tab covers it.
 - The run-status, gate and stage views of the 2026-10-21 revision. The detail panel keeps them.
+
+12. **Both tables show only Hassan's tickets** (Ruling Hassan 2026-12-16). The ticket table keeps a ticket only when its Asana assignee is the token owner. The support table keeps requests assigned to the token owner or to nobody, so new requests still show for triage.

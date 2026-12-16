@@ -338,7 +338,7 @@ class Collector:
                 loading += 1
                 continue
             info = lookups[gid]
-            if info and info.get('member') is False:
+            if info and (info.get('member') is False or info.get('mine') is False):
                 continue
             sessions.sort(key=lambda item: item[0], reverse=True)
             latest = sessions[0][1]
