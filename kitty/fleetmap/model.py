@@ -9,6 +9,7 @@ import threading
 import time
 
 import fleet_tmux
+from .asana import AsanaClient
 from .clusters import CONFIG_PATH, cluster_for, load, repository_from_path, short_name, stage_for
 from .edges import Edge, Resolver, build_edges
 from .ladder import Ladder, never_prompted
@@ -17,7 +18,7 @@ from .orca import OrcaClient, OrcaError
 from .providers import _updated_at, load_from_providers, providers_from_config
 from .registry import list_local_sessions
 from .signals import MemoryProbe, StaleChecker, decision_strip, is_stalled, running_workers
-from .transcript import TranscriptFacts, read_transcript
+from .transcript import TICKET_PROJECT, TranscriptFacts, read_transcript
 
 
 SUBAGENT_WINDOW_S = 3600
@@ -135,7 +136,7 @@ LAST_GOOD_TTL = 24 * 3600
 class Collector:
     def __init__(self, orca: OrcaClient | None = None, config_path=CONFIG_PATH,
                  sessions=list_local_sessions, tmux_sessions=fleet_tmux.sessions,
-                 providers=None):
+                 providers=None, asana=None):
         self.orca = orca if orca is not None else OrcaClient()
         self.config_path = config_path
         self.sessions = sessions
@@ -144,16 +145,18 @@ class Collector:
         self.first_seen = {}
         self._sources = {}
         self.providers = providers if providers is not None else providers_from_config(load(config_path))
+        self.asana = asana if asana is not None else AsanaClient()
         self.ladder = Ladder()
         self.stale = StaleChecker()
         self.memory = MemoryProbe()
         self._activity = {}
+        self._done_at = {}
         self._last_good = {}
         self._slow_lock = threading.Lock()
         self._slow_input = None
         self._slow = {'ladders': {}, 'memory': {}, 'stale': {}, 'hosts': {},
                       'environments': [], 'environment_error': None, 'git': {}, 'tmux': {},
-                      'repository': {}, 'worktrees': {}, 'roots': []}
+                      'repository': {}, 'worktrees': {}, 'roots': [], 'tickets': {}}
         self._absent = {}
         self._local_input = ([], set(), [])
         self._host_threads = {}
@@ -304,6 +307,8 @@ class Collector:
             'ladders': {key: self.ladder.rung(*key) for key in ladders},
             'memory': {key: self.memory.probe(*key) for key in hosts},
             'stale': {},
+            'tickets': {gid: self.asana.lookup(gid) for gid in
+                        {f.ticket_gid for f in list(self.facts.values()) if f.ticket_gid}},
         }
         for projection in projections:
             for key, gate, branch in self._gates(projection):
@@ -501,6 +506,17 @@ class Collector:
                 if reason not in record['notes']:
                     record['notes'].append(reason)
         self._activity = activity
+        done_at = {}
+        for node in nodes:
+            facts = self.facts.get(node['id'])
+            gid = facts.ticket_gid if facts and node['kind'] != 'subagent' else None
+            node['ticket'] = None if gid is None else slow['tickets'].get(gid) or {
+                'url': f'https://app.asana.com/0/{TICKET_PROJECT}/{gid}'}
+            if node['state'] == 'done':
+                done_at[node['id']] = node['done_at'] = self._done_at.get(node['id'], now)
+            else:
+                node['done_at'] = None
+        self._done_at = done_at
         for p in projections:
             matrices[p.run]['stalled'] = clusters[p.title]['stalled']
 

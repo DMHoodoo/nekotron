@@ -60,6 +60,15 @@ class FakeOrca(OrcaClient):
         self.responses[env, tuple(command.split())] = {key: records}
 
 
+class FakeAsana:
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def lookup(self, gid):
+        self.asked.append(gid)
+        return self.answer
+
+
 class PrimedCollector(Collector):
     """Fixture driver explicitly refreshes slow sources before asserting joined facts."""
     def snapshot(self):
@@ -738,7 +747,7 @@ class SnapshotAssembler(unittest.TestCase):
             'worktree', 'branch', 'hosting', 'model', 'ctx_pct', 'cost', 'moves',
             'terminal', 'tmux', 'kitty_window', 'kitty_pid', 'subagents_total', 'subagents_shown',
             'stalled', 'ladder', 'stage', 'cluster_source', 'activity_changed_at',
-            'transcript_offset', 'last_output_at', 'run', 'pin_overridden'})
+            'transcript_offset', 'last_output_at', 'run', 'pin_overridden', 'ticket', 'done_at'})
         self.assertEqual((node['title'], node['purpose'], node['doing'], node['last_said']),
                          ('Handoff scheduling run', 'Review PR 6869 under run 20261007',
                           'SendMessage: PR Review', 'Review complete. The checks passed.'))
@@ -1088,6 +1097,40 @@ class SnapshotAssembler(unittest.TestCase):
         self.local[0] = replace(self.local[0], transcript=str(replacement))
         node = self.node(collector.snapshot())
         self.assertEqual((node['title'], node['purpose'], node['you_at']), ('Chief', 'New purpose', NOW))
+
+    def with_ticket(self, answer):
+        with self.transcript.open('a') as output:
+            output.write(json.dumps({'type': 'user', 'timestamp': '2026-10-19T10:09:30Z', 'message': {
+                'content': 'Ticket https://app.asana.com/0/1211444894509484/777'}}) + '\n')
+        asana = FakeAsana(answer)
+        collector = PrimedCollector(self.orca, config_path=self.config, sessions=lambda: self.local,
+                                    tmux_sessions=lambda: {}, asana=asana,
+                                    providers=[DirectoryProvider(self.base / 'progress')])
+        collector.snapshot()
+        collector.refresh_slow()
+        return self.node(collector.snapshot()), asana
+
+    def test_ticket_comes_from_the_slow_lookup(self):
+        answer = {'name': 'Fleet map', 'initiative': 'Nekotron', 'url': 'https://app.asana.com/0/1/777'}
+        node, asana = self.with_ticket(answer)
+        self.assertEqual((node['ticket'], asana.asked), (answer, ['777']))
+
+    def test_ticket_falls_back_to_the_bare_url_without_a_lookup_answer(self):
+        node, _ = self.with_ticket(None)
+        self.assertEqual(node['ticket'], {'url': 'https://app.asana.com/0/1211444894509484/777'})
+
+    def test_no_ticket_url_leaves_the_ticket_empty(self):
+        self.assertIsNone(self.node(self.collector().snapshot())['ticket'])
+
+    def test_done_at_keeps_the_first_done_time_and_clears_after(self):
+        collector = self.collector()
+        self.local[0] = replace(self.local[0], hook_state='done')
+        first = self.node(collector.snapshot())['done_at']
+        self.assertEqual(first, NOW)
+        self.clock.return_value = NOW + 60
+        self.assertEqual(self.node(collector.snapshot())['done_at'], NOW)
+        self.local[0] = replace(self.local[0], hook_state=None)
+        self.assertIsNone(self.node(collector.snapshot())['done_at'])
 
 
 if __name__ == '__main__':
