@@ -10,22 +10,32 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'kitty'))
-from fleetmap.asana import AsanaClient, INITIATIVE_FIELD
+from fleetmap.asana import AsanaClient, INITIATIVE_FIELD, NEW_SECTION, PROJECT, SUPPORT_FIELD
 
 TASK = {'data': {'name': 'Fleet map table', 'permalink_url': 'https://app.asana.com/0/1/9',
+                 'completed': True,
+                 'memberships': [{'project': {'gid': '5'}, 'section': {'name': 'Elsewhere'}},
+                                 {'project': {'gid': PROJECT}, 'section': {'name': 'Closed'}}],
                  'custom_fields': [{'gid': '1', 'enum_value': {'name': 'Other'}},
                                    {'gid': INITIATIVE_FIELD, 'enum_value': {'name': 'Nekotron'}}]}}
 
 
+def support_task(name, created, section_gid='2', flagged=False, assignee=None):
+    return {'name': name, 'permalink_url': 'https://app.asana.com/0/1/' + name, 'created_at': created,
+            'created_by': {'name': 'Rep'}, 'assignee': assignee,
+            'memberships': [{'project': {'gid': PROJECT}, 'section': {'gid': section_gid, 'name': 'Sec'}}],
+            'custom_fields': [{'gid': SUPPORT_FIELD, 'display_value': 'Support ' if flagged else None}]}
+
+
 class Opener:
-    def __init__(self, fail=False):
-        self.calls, self.fail = [], fail
+    def __init__(self, fail=False, body=TASK):
+        self.calls, self.fail, self.body = [], fail, body
 
     def open(self, request, timeout=None):
         self.calls.append((request.get_method(), request.full_url, timeout))
         if self.fail:
             raise OSError('down')
-        return io.BytesIO(json.dumps(TASK).encode())
+        return io.BytesIO(json.dumps(self.body).encode())
 
 
 class AsanaClientTest(unittest.TestCase):
@@ -42,7 +52,8 @@ class AsanaClientTest(unittest.TestCase):
     def test_hit_returns_name_initiative_and_url_and_is_cached(self):
         opener = Opener()
         client = self.client(opener)
-        want = {'name': 'Fleet map table', 'url': 'https://app.asana.com/0/1/9', 'initiative': 'Nekotron'}
+        want = {'name': 'Fleet map table', 'url': 'https://app.asana.com/0/1/9', 'initiative': 'Nekotron',
+                'section': 'Closed', 'completed': True, 'member': True}
         self.assertEqual(client.lookup('9'), want)
         self.now = 299
         self.assertEqual(client.lookup('9'), want)
@@ -51,6 +62,37 @@ class AsanaClientTest(unittest.TestCase):
         self.now = 301
         client.lookup('9')
         self.assertEqual(len(opener.calls), 2)
+
+    def test_task_outside_ticket_triage_is_not_a_member(self):
+        body = {'data': dict(TASK['data'], memberships=[{'project': {'gid': '5'}, 'section': {'name': 'X'}}])}
+        got = self.client(Opener(body=body)).lookup('9')
+        self.assertEqual((got['member'], got['section']), (False, None))
+
+    def test_support_keeps_new_section_and_flagged_tasks_oldest_first_and_is_cached(self):
+        body = {'data': [support_task('late', '2026-12-02T00:00:00Z', NEW_SECTION),
+                         support_task('skip', '2026-12-01T00:00:00Z'),
+                         support_task('early', '2026-12-01T00:00:00Z', flagged=True, assignee={'name': 'Ann'})]}
+        opener = Opener(body=body)
+        client = self.client(opener)
+        rows = client.support()
+        self.assertEqual([(r['name'], r['requester'], r['assignee']) for r in rows],
+                         [('early', 'Rep', 'Ann'), ('late', 'Rep', None)])
+        self.now = 299
+        client.support()
+        self.assertEqual(len(opener.calls), 1)
+        self.assertIn('completed_since=now', opener.calls[0][1])
+
+    def test_support_follows_next_page_and_returns_none_on_failure(self):
+        class Paged(Opener):
+            def open(self, request, timeout=None):
+                self.calls.append(request.full_url)
+                page = {'data': [support_task('a', '1', NEW_SECTION)],
+                        'next_page': {'uri': 'https://app.asana.com/next'} if len(self.calls) == 1 else None}
+                return io.BytesIO(json.dumps(page).encode())
+        paged = Paged()
+        self.assertEqual(len(self.client(paged).support()), 2)
+        self.assertEqual(paged.calls[1], 'https://app.asana.com/next')
+        self.assertIsNone(self.client(Opener(fail=True)).support())
 
     def test_failure_returns_none_and_is_cached_for_a_minute(self):
         opener = Opener(fail=True)

@@ -55,6 +55,29 @@ Click a row to open the existing detail panel.
 9. **A `Group by initiative` toggle** sits next to the search box. It is off by default and the browser remembers it.
    When on, the table shows one heading row per initiative with its row count. Sessions with no initiative go in a last group, `No initiative`.
    The sort inside each group, the idle rule, search and the Done rule do not change.
+10. **Rows are tickets, grouped by initiative.** Hassan's ruling: "By initiative then -> Ticket".
+    This decision replaces Decision 3 and the session rows. It makes Decision 9 permanent, so the toggle is removed.
+    - A session holds a set of tickets, not one.
+      A ticket counts only when the assistant touched it: an Asana URL in assistant text, or a task gid in the input of an Asana tool call.
+      A URL in a user message, pasted text or a tool result does not count.
+    - The table has one row per Ticket Triage task that a session worked on. Subagent work does not add rows.
+      Asana decides membership. The board drops a task that is not in Ticket Triage.
+    - Columns: Ticket, Section, Session, PR, Machine, Last activity.
+      Section is the Ticket Triage section name.
+      Session is the most recent session, with `+N` for the others. The PR and the machine come from that session.
+      Last activity is the latest time any session touched the ticket.
+    - Each group heading reads `Initiative (count)`. Groups sort A to Z. `No initiative` is last. Rows sort by last activity, newest first.
+    - A row whose Asana task is complete, or is in Closed or Merged to Master, shows until local midnight of its last activity.
+    - Sessions with no ticket leave the table. A collapsed line `Sessions without a ticket (N)` lists them.
+    - The Needs you strip and the search box stay. Search also matches the ticket name, section and initiative.
+    Why: Hassan tracks work by ticket. One session often works several tickets, and a pasted link is not work.
+11. **A Support requests table** sits below the ticket table. It is read only.
+    - It lists incomplete Ticket Triage tasks in the section New, and incomplete tasks in any section where the Support custom field is set.
+    - Columns: Ticket (link), Requester (the task creator), Section, Assignee, Age since creation. An empty assignee shows `Unassigned` in amber.
+    - Rows sort oldest first.
+    - The board caches the result for 5 minutes, like the ticket lookups.
+    - When Asana fails, the table shows one muted line, `Support requests unavailable`. The rest of the page does not change.
+    Why: support requests wait in the same project. The age shows which one waits longest.
 
 ## Out of scope
 

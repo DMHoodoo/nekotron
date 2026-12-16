@@ -156,7 +156,7 @@ class Collector:
         self._slow_input = None
         self._slow = {'ladders': {}, 'memory': {}, 'stale': {}, 'hosts': {},
                       'environments': [], 'environment_error': None, 'git': {}, 'tmux': {},
-                      'repository': {}, 'worktrees': {}, 'roots': [], 'tickets': {}}
+                      'repository': {}, 'worktrees': {}, 'roots': [], 'tickets': {}, 'support': None}
         self._absent = {}
         self._local_input = ([], set(), [])
         self._host_threads = {}
@@ -308,13 +308,36 @@ class Collector:
             'memory': {key: self.memory.probe(*key) for key in hosts},
             'stale': {},
             'tickets': {gid: self.asana.lookup(gid) for gid in
-                        {f.ticket_gid for f in list(self.facts.values()) if f.ticket_gid}},
+                        {gid for f in list(self.facts.values()) for gid in f.ticket_gids}},
+            'support': self.asana.support(),
         }
         for projection in projections:
             for key, gate, branch in self._gates(projection):
                 result['stale'][key] = self.stale.check(projection, gate, branch)
         with self._slow_lock:
             self._slow.update(result)
+
+    def _ticket_rows(self, nodes, lookups):
+        """One row per Ticket Triage task that a non-subagent session touched."""
+        touched = {}
+        for node in nodes:
+            facts = self.facts.get(node['id'])
+            if facts and node['kind'] != 'subagent':
+                for gid, epoch in facts.ticket_gids.items():
+                    touched.setdefault(gid, []).append((epoch, node))
+        rows = []
+        for gid, sessions in touched.items():
+            info = lookups.get(gid)
+            if info and info.get('member') is False:
+                continue
+            sessions.sort(key=lambda item: item[0], reverse=True)
+            latest = sessions[0][1]
+            rows.append(dict(
+                {'gid': gid, 'url': f'https://app.asana.com/0/{TICKET_PROJECT}/{gid}'}, **(info or {}),
+                sessions=[{'id': n['id'], 'title': n['title']} for _, n in sessions],
+                pr=(latest.get('ladder') or {}).get('pr'), host=latest['host'],
+                last=sessions[0][0]))
+        return rows
 
     def _read(self, node_id, path, *, dispatched=False):
         source = (path, dispatched)
@@ -509,14 +532,12 @@ class Collector:
         done_at = {}
         for node in nodes:
             facts = self.facts.get(node['id'])
-            gid = facts.ticket_gid if facts and node['kind'] != 'subagent' else None
-            node['ticket'] = None if gid is None else slow['tickets'].get(gid) or {
-                'url': f'https://app.asana.com/0/{TICKET_PROJECT}/{gid}'}
             if node['state'] == 'done':
                 done_at[node['id']] = node['done_at'] = self._done_at.get(node['id'], now)
             else:
                 node['done_at'] = None
         self._done_at = done_at
+        tickets = self._ticket_rows(nodes, slow['tickets'])
         for p in projections:
             matrices[p.run]['stalled'] = clusters[p.title]['stalled']
 
@@ -544,6 +565,7 @@ class Collector:
         with self._slow_lock:
             self._slow_input = (ladders, projections, probes)
         return dict(runs=matrices, clusters=clusters, decisions=decision_strip(projections),
+                    tickets=tickets, support=slow['support'],
                     rejected_projections=rejected, unattributed_rejections=unattributed)
 
     def _poll_host(self, host, sessions):

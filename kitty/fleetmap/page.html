@@ -82,30 +82,33 @@ input[type=checkbox] { width: auto; }
 #sessions td { font-size: calc(13px * var(--u)); vertical-align: middle; }
 #sessions tr.row { cursor: pointer; }
 #sessions tr.row:hover, #sessions tr.selected { background: #1b1f2c; }
-#sessions a { color: #acc8ff; }
+#sessions a, #support a { color: #acc8ff; }
+#support-heading { font-size: calc(14px * var(--u)); margin: 22px 0 0; }
+#no-ticket { margin-top: 12px; }
+#support { margin-top: 8px; }
+#support td { font-size: calc(13px * var(--u)); }
 .amber { color: #ffba71; }
-.status-needs-you { color: #f0803c; font-weight: 650; }
-.status-stalled { color: #ffba71; }
-.status-working { color: #4f8ef7; }
-.status-done { color: #4cc38a; }
-#idle-toggle { margin-top: 10px; }
-#group-toggle { background: #1b1f2c; border: 1px solid #303548; border-radius: 6px; color: inherit; font: inherit; font-size: calc(12px * var(--u)); padding: 4px 8px; cursor: pointer; }
-#group-toggle[aria-pressed=true] { border-color: #4f8ef7; color: #4f8ef7; }
 .group-heading td { padding-top: 14px; font-weight: 650; }
 #help-hosts p { margin: 0; }
 </style>
 </head>
 <body>
-<header><div class="header-main"><h1>Fleet map</h1><span id="status" role="status">Connecting…</span></div><div class="header-tools"><input id="search" type="search" placeholder="Find a session" aria-label="Find a session" autocomplete="off"><button id="group-toggle" type="button" aria-pressed="false">Group by initiative</button><button id="legend-toggle" type="button" aria-label="Toggle legend" aria-controls="legend" aria-expanded="false">?</button></div></header>
+<header><div class="header-main"><h1>Fleet map</h1><span id="status" role="status">Connecting…</span></div><div class="header-tools"><input id="search" type="search" placeholder="Find a ticket or session" aria-label="Find a ticket or session" autocomplete="off"><button id="legend-toggle" type="button" aria-label="Toggle legend" aria-controls="legend" aria-expanded="false">?</button></div></header>
 <main id="main">
   <div id="table-scroll">
     <section id="needs" aria-label="Needs you" hidden></section>
-    <table id="sessions" aria-label="Sessions">
-      <thead><tr><th>Session</th><th>Ticket</th><th>Initiative</th><th>Status</th><th>PR</th><th>Machine</th><th>Last activity</th></tr></thead>
+    <table id="sessions" aria-label="Tickets">
+      <thead><tr><th>Ticket</th><th>Section</th><th>Session</th><th>PR</th><th>Machine</th><th>Last activity</th></tr></thead>
       <tbody id="sessions-body"></tbody>
     </table>
-    <p id="sessions-empty" class="muted" hidden>No sessions are working.</p>
-    <button id="idle-toggle" type="button" class="link" hidden></button>
+    <p id="sessions-empty" class="muted" hidden>No tickets are in progress.</p>
+    <details id="no-ticket" hidden><summary id="no-ticket-summary"></summary><ul id="no-ticket-list"></ul></details>
+    <h2 id="support-heading">Support requests</h2>
+    <p id="support-unavailable" class="muted">Support requests unavailable</p>
+    <table id="support" aria-label="Support requests" hidden>
+      <thead><tr><th>Ticket</th><th>Requester</th><th>Section</th><th>Assignee</th><th>Age</th></tr></thead>
+      <tbody id="support-body"></tbody>
+    </table>
   </div>
   <div id="rail-backdrop" hidden></div>
   <aside id="rail" aria-label="Session details" hidden>
@@ -164,7 +167,7 @@ input[type=checkbox] { width: auto; }
 </main>
 <footer id="legend" aria-label="Legend" hidden>
   <strong>Help</strong>
-  <p>Rows sort by status: Needs you, Stalled, Working, Done. Idle sessions are hidden. A Done row leaves the table at local midnight. The ticket is the first Ticket Triage task link in the session.</p>
+  <p>One row per Ticket Triage task that a session worked on, grouped by initiative. A row for a closed ticket leaves the table at local midnight. Sessions with no ticket sit in the collapsed list.</p>
   <div id="help-hosts"></div>
 </footer>
 <dialog id="overlay" aria-labelledby="overlay-title">
@@ -189,7 +192,7 @@ let timer = null, pollSeconds = 3, loading = false, actionBusy = false;
 let assignmentChoices = '';
 let selectedContext = null;
 let overlayVersion = 0;
-let searchQuery = '', showIdle = false, groupByInitiative = false, tableSignature = '', needsSignature = '';
+let searchQuery = '', tableSignature = '', needsSignature = '';
 
 function toggleLegend(open = $('legend').hidden) {
   $('legend').hidden = !open;
@@ -200,14 +203,6 @@ let legendOpen = false;
 try { legendOpen = localStorage['fleetmap.legend'] === '1'; } catch (_) {}
 toggleLegend(legendOpen);
 $('legend-toggle').addEventListener('click', () => toggleLegend());
-$('idle-toggle').addEventListener('click', () => { showIdle = !showIdle; render(); });
-try { groupByInitiative = localStorage['fleetmap.group'] === '1'; } catch (_) {}
-$('group-toggle').addEventListener('click', () => {
-  groupByInitiative = !groupByInitiative;
-  try { localStorage['fleetmap.group'] = groupByInitiative ? '1' : '0'; } catch (_) {}
-  render();
-});
-
 // A hex token of 32 or more characters shows as its first 8 plus an ellipsis; the full text stays in the title.
 function shortIds(value) {
   const full = String(value);
@@ -324,24 +319,24 @@ function closeRail() {
   railOpen = false; selectedId = null; selectedContext = null;
   render();
 }
-const STATUS_RANK = {'Needs you': 0, Stalled: 1, Working: 2, Done: 3, Idle: 4};
-function rowStatus(node) {
-  return node.state === 'attention' ? 'Needs you' : node.stalled ? 'Stalled'
-    : node.state === 'working' ? 'Working' : node.state === 'done' ? 'Done' : 'Idle';
-}
+const DONE_SECTIONS = ['Closed', 'Merged to Master'];
 function startOfToday(now) { return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000; }
-function isShown(node, now) {
-  const status = rowStatus(node);
-  if (status !== 'Done') return status !== 'Idle';
-  const start = startOfToday(now), touched = lastTouched(node);
-  return touched != null && touched >= start && (node.done_at == null || node.done_at >= start);
+function isDone(ticket) { return ticket.completed || DONE_SECTIONS.includes(ticket.section); }
+function ticketShown(ticket, now) { return !isDone(ticket) || ticket.last >= startOfToday(now); }
+function ticketMatches(ticket, query) {
+  const needle = String(query || '').trim().toLowerCase();
+  return !needle || [ticket.name, ticket.initiative, ticket.section, ...ticket.sessions.map(s => s.title)]
+    .some(value => String(value ?? '').toLowerCase().includes(needle));
 }
 function sessionNodes() { return snapshot.nodes.filter(node => node.kind !== 'subagent'); }
-function sessionRows(now = new Date()) {
-  return sessionNodes()
-    .filter(node => nodeMatches(node, searchQuery) && (showIdle || searchQuery || isShown(node, now)))
-    .sort((a, b) => STATUS_RANK[rowStatus(a)] - STATUS_RANK[rowStatus(b)] ||
-      (lastTouched(b) ?? -Infinity) - (lastTouched(a) ?? -Infinity));
+function ticketRows(now = new Date()) {
+  return (snapshot.tickets || [])
+    .filter(ticket => ticketMatches(ticket, searchQuery) && (searchQuery || ticketShown(ticket, now)))
+    .sort((a, b) => b.last - a.last);
+}
+function ticketlessNodes() {
+  const ticketed = new Set((snapshot.tickets || []).flatMap(ticket => ticket.sessions.map(s => s.id)));
+  return sessionNodes().filter(node => !ticketed.has(node.id) && nodeMatches(node, searchQuery));
 }
 function safeUrl(url) { return typeof url === 'string' && url.startsWith('https://') ? url : null; }
 function link(text, url) {
@@ -349,30 +344,20 @@ function link(text, url) {
   if (href) { element.setAttribute('href', href); element.setAttribute('target', '_blank'); element.setAttribute('rel', 'noopener'); }
   return element;
 }
-function prCell(node) {
-  const pr = node.ladder?.pr;
+function prCell(pr) {
   if (!pr) return {text: '', url: null};
   return {text: `#${pr.number} · ${pr.state === 'MERGED' ? 'merged' : pr.checks}`, url: pr.url};
 }
-function rowData(node) {
-  const touched = lastTouched(node), ticket = node.ticket;
-  return {id: node.id, title: node.title || node.id, subagents: node.subagents_shown || 0,
-    ticket: ticket ? {text: ticket.name || ticket.url, url: ticket.url} : null,
-    initiative: ticket?.initiative || '', status: rowStatus(node), pr: prCell(node),
-    machine: node.host === 'local' ? 'This Mac' : node.host,
-    ago: touched == null ? '—' : `${age(touched)} ago`};
-}
-function sessionRow(row) {
-  const tr = html('tr', undefined, row.id === selectedId ? 'row selected' : 'row');
-  tr.addEventListener('click', () => selectNode(row.id));
-  const name = html('td'), pick = html('button', row.title, 'link');
-  name.append(pick);
-  if (row.subagents) name.append(html('span', ` +${row.subagents} subagents`, 'muted'));
-  const ticket = html('td');
-  ticket.append(row.ticket ? link(row.ticket.text, row.ticket.url) : html('span', 'No ticket', 'amber'));
-  const status = html('td', row.status, 'status-' + row.status.toLowerCase().replace(' ', '-'));
-  const pr = html('td'); if (row.pr.text) pr.append(link(row.pr.text, row.pr.url));
-  tr.append(name, ticket, html('td', row.initiative), status, pr, html('td', row.machine), html('td', row.ago));
+function ticketRow(ticket) {
+  const latest = ticket.sessions[0], tr = html('tr', undefined, latest.id === selectedId ? 'row selected' : 'row');
+  tr.addEventListener('click', () => selectNode(latest.id));
+  const name = html('td'), session = html('td'), pick = html('button', latest.title || latest.id, 'link'), pr = prCell(ticket.pr);
+  name.append(link(ticket.name || ticket.url, ticket.url));
+  session.append(pick);
+  if (ticket.sessions.length > 1) session.append(html('span', ` +${ticket.sessions.length - 1}`, 'muted'));
+  const prTd = html('td'); if (pr.text) prTd.append(link(pr.text, pr.url));
+  tr.append(name, html('td', ticket.section || ''), session, prTd,
+    html('td', ticket.host === 'local' ? 'This Mac' : ticket.host), html('td', `${age(ticket.last)} ago`));
   return tr;
 }
 function groupedRows(rows) {
@@ -384,28 +369,46 @@ function groupedRows(rows) {
   const names = [...groups.keys()].sort((a, b) => (a === 'No initiative') - (b === 'No initiative') || a.localeCompare(b));
   return names.flatMap(name => {
     const heading = html('tr', undefined, 'group-heading'), cell = html('td', `${name} (${groups.get(name).length})`);
-    cell.setAttribute('colspan', '7');
+    cell.setAttribute('colspan', '6');
     heading.append(cell);
-    return [heading, ...groups.get(name).map(sessionRow)];
+    return [heading, ...groups.get(name).map(ticketRow)];
   });
 }
 function renderTable() {
-  const rows = sessionRows().map(rowData);
-  const hidden = sessionNodes().filter(node => !isShown(node, new Date())).length;
-  const signature = JSON.stringify([rows, selectedId, showIdle, hidden, groupByInitiative]);
+  const rows = ticketRows(), ticketless = ticketlessNodes();
+  const signature = JSON.stringify([rows, ticketless.map(node => [node.id, node.title]), selectedId, snapshot.support]);
   if (signature === tableSignature) return;
   tableSignature = signature;
-  $('group-toggle').setAttribute('aria-pressed', String(groupByInitiative));
-  $('sessions-body').replaceChildren(...(groupByInitiative ? groupedRows(rows) : rows.map(sessionRow)));
+  $('sessions-body').replaceChildren(...groupedRows(rows));
   $('sessions-empty').hidden = rows.length > 0;
-  $('idle-toggle').hidden = !hidden && !showIdle;
-  $('idle-toggle').textContent = showIdle ? 'Hide idle' : `Show ${hidden} idle`;
+  $('no-ticket').hidden = !ticketless.length;
+  $('no-ticket-summary').textContent = `Sessions without a ticket (${ticketless.length})`;
+  $('no-ticket-list').replaceChildren(...ticketless.map(node => {
+    const item = html('li'), pick = html('button', node.title || node.id, 'link');
+    pick.addEventListener('click', () => selectNode(node.id));
+    item.append(pick);
+    return item;
+  }));
+  renderSupport();
+}
+function renderSupport() {
+  const rows = snapshot.support;
+  $('support-unavailable').hidden = Array.isArray(rows);
+  $('support').hidden = !Array.isArray(rows);
+  if (!Array.isArray(rows)) return;
+  $('support-body').replaceChildren(...rows.map(row => {
+    const tr = html('tr'), ticket = html('td'), assignee = html('td');
+    ticket.append(link(row.name, row.url));
+    if (row.assignee) assignee.textContent = row.assignee; else assignee.append(html('span', 'Unassigned', 'amber'));
+    tr.append(ticket, html('td', row.requester || ''), html('td', row.section || ''), assignee,
+      html('td', age(Date.parse(row.created_at) / 1000)));
+    return tr;
+  }));
 }
 function renderHeader() {
   if (snapshot.generated_at == null) { setStatusMessage('Waiting for the first snapshot…'); return; }
-  const all = sessionNodes(), now = new Date(), count = status => all.filter(node => rowStatus(node) === status).length;
-  const hidden = all.filter(node => !isShown(node, now)).length;
-  $('status').textContent = `${count('Working') + count('Stalled')} working · ${(snapshot.decisions || []).length} need you · ${hidden} idle${showIdle ? '' : ' (hidden)'}`;
+  const all = sessionNodes(), working = all.filter(node => node.state === 'working' || node.state === 'attention').length;
+  $('status').textContent = `${(snapshot.tickets || []).length} tickets · ${working} working · ${(snapshot.decisions || []).length} need you · ${ticketlessNodes().length} without a ticket`;
 }
 function stateLine(node, now = Date.now() / 1000) {
   if (node.stalled) return 'stalled';
