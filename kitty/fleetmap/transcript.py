@@ -8,6 +8,8 @@ import os
 import re
 
 TAIL_BYTES = 4 * 1024 * 1024
+TICKET_PROJECT = '1211444894509484'
+_ASANA_URL = re.compile(r'https://app\.asana\.com/[^\s)"\'<>\]\\]+')
 _CROSS_SESSION = re.compile(r'''<cross-session-message\b[^>]*?\sfrom\s*=\s*(["'])(.*?)\1''')
 
 
@@ -22,6 +24,7 @@ class TranscriptFacts:
     moves: list[tuple[float, str]] = field(default_factory=list)
     outbound: list[tuple[float, str]] = field(default_factory=list)
     inbound: list[tuple[float, str]] = field(default_factory=list)
+    ticket_gid: str | None = None
     offset: int = 0
     # These flags survive tail gaps and polls, including files with no purpose yet.
     _human_prompt_seen: bool = field(default=False, repr=False)
@@ -75,9 +78,24 @@ def _move(facts, epoch, label):
     del facts.moves[5:]
 
 
+def _ticket_gid(url):
+    """Task gid from an Asana URL, or None for another project or a non-task URL."""
+    match = (re.search(r'/0/(\d+)/(\d+)', url)
+             or re.search(r'(?:/project/(\d+))?/task/(\d+)', url))
+    if match is None or match.group(1) not in (None, TICKET_PROJECT):
+        return None
+    return match.group(2)
+
+
 def _consume(line, facts, treat_dispatch_prompt_as_hassan):
     if not line.strip():
         return
+    if facts.ticket_gid is None:
+        text = line.decode('utf-8', 'replace') if isinstance(line, bytes) else line
+        for url in _ASANA_URL.findall(text):
+            facts.ticket_gid = _ticket_gid(url)
+            if facts.ticket_gid:
+                break
     try:
         record = json.loads(line)
     except (ValueError, UnicodeDecodeError):

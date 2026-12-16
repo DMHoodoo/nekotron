@@ -71,6 +71,27 @@ class TranscriptReader(unittest.TestCase):
         self.copy = Path(self.tmp.name) / 'session.jsonl'
         shutil.copyfile(FIX, self.copy)
 
+    def ticket(self, *records):
+        path = Path(self.tmp.name) / 'ticket.jsonl'
+        path.write_text(''.join(json.dumps(r) + '\n' for r in records), encoding='utf-8')
+        return read_transcript(path).ticket_gid
+
+    def test_ticket_gid_from_prompt_reply_and_tool_result(self):
+        url = 'https://app.asana.com/0/1211444894509484/111'
+        self.assertEqual(self.ticket(record('user', 'Work on ' + url)), '111')
+        self.assertEqual(self.ticket(record('assistant', [{'type': 'text', 'text': 'Ticket ' + url}])), '111')
+        self.assertEqual(self.ticket(record('user', [{'type': 'tool_result', 'content': [{'type': 'text', 'text': url}]}])), '111')
+
+    def test_ticket_gid_keeps_the_first_url(self):
+        self.assertEqual(self.ticket(
+            record('user', 'https://app.asana.com/1/9/project/1211444894509484/task/222'),
+            record('user', 'https://app.asana.com/0/1211444894509484/333')), '222')
+
+    def test_ticket_gid_skips_other_projects_and_missing_urls(self):
+        self.assertIsNone(self.ticket(record('user', 'https://app.asana.com/0/555/444 no ticket')))
+        self.assertEqual(self.ticket(record('user', 'https://app.asana.com/0/555/444 https://app.asana.com/1/9/task/666')), '666')
+        self.assertIsNone(self.ticket(record('user', 'plain text')))
+
     def test_first_read_extracts_all_fields(self):
         f = read_transcript(FIX)
         self.assertEqual(f.title, 'Handoff scheduling run')
