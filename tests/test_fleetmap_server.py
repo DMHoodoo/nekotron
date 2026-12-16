@@ -312,7 +312,7 @@ class FleetMapHTTP(unittest.TestCase):
         for body in ({'op': 'section', 'value': 'Closed'}, {'op': 'worktype', 'value': 'Build'},
                      {'op': 'take'}, {'op': 'close'}):
             result = self.ticket_post(gid='9', **body)
-            self.assertEqual(result, {'ok': False, 'error': 'The task is not in Ticket Triage'})
+            self.assertEqual(result, {'ok': False, 'error': 'The task is not in Ticket Triage or FDE - Sales'})
         self.assertEqual([c for c in calls if c[2]], [])
 
     def test_ticket_write_on_a_task_assigned_to_another_person_is_refused(self):

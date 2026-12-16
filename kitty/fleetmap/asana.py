@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Ticket Triage reads (never raise) and the four guarded writes."""
+"""Ticket Triage and FDE - Sales reads (never raise) and the four guarded writes."""
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -12,10 +12,18 @@ ENV_PATH = Path.home() / '.config' / 'nekotron' / 'asana.env'
 INITIATIVE_FIELD = '1218105409667296'
 WORK_TYPE_FIELD = '1221597216125504'
 PROJECT = '1211444894509484'
+FDE_PROJECT = '1221602195624880'
+FDE_INITIATIVE_FIELD = '1221602258621225'
 SECTIONS = {'Backlog': '1214463235639574', 'New': '1211444894509485',
             'Blocked': '1214652258598662', 'Assigned': '1211445016375683',
             'In Progress': '1214087278398943', 'Pending Review': '1214652258598663',
             'Merged to Master': '1218203108147171', 'Closed': '1211445015690773'}
+FDE_SECTIONS = {'Backlog': '1221602258379858', 'New': '1221602256847736',
+                'Blocked': '1221602196366409', 'Assigned': '1221602258735406',
+                'In Progress': '1221602256543915', 'Pending Review': '1221602259025478',
+                'Merged to Master': '1221602382472146', 'Closed': '1221602258948231'}
+# Section lists by project; FDE first, so its section wins for a task in both.
+BOARDS = {FDE_PROJECT: FDE_SECTIONS, PROJECT: SECTIONS}
 WORK_TYPES = {'Build': '1221597216125505', 'Support': '1221597216125506',
               'Maintain': '1221597123919809', 'Lead': '1221597123919810'}
 FIELDS = ('name,permalink_url,created_at,completed,assignee.gid,memberships.project.gid,'
@@ -76,7 +84,7 @@ class AsanaClient:
     def tickets(self):
         """Hassan's open tickets, plus those completed today, and unassigned New or Support ones; None on failure.
 
-        One paged project list. Each task has `member` True (the list holds only Ticket Triage tasks).
+        One paged list per project, deduped by task. The section comes from FDE - Sales when the task is in it.
         """
         me = self.me()
         today = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -89,25 +97,30 @@ class AsanaClient:
         def load(token):
             if me is None:
                 raise AsanaError('unknown token owner')
-            url = (f'https://app.asana.com/api/1.0/projects/{PROJECT}/tasks'
-                   f'?completed_since={since}&limit=100&opt_fields={FIELDS}')
-            rows = []
-            for _ in range(PAGES):
-                page = self._get(url, token)
-                for task in page['data']:
-                    membership = next((m for m in task.get('memberships') or []
-                                       if (m.get('project') or {}).get('gid') == PROJECT), {})
-                    section = (membership.get('section') or {}).get('name')
-                    work_type = enum(task, WORK_TYPE_FIELD)
-                    assignee = (task.get('assignee') or {}).get('gid')
-                    if assignee == me or (assignee is None and (section == 'New' or work_type == 'Support')):
-                        rows.append({'gid': task['gid'], 'name': task['name'], 'url': task['permalink_url'],
-                                     'initiative': enum(task, INITIATIVE_FIELD), 'work_type': work_type,
-                                     'section': section, 'completed': bool(task.get('completed')),
-                                     'assignee': assignee, 'created_at': task.get('created_at')})
-                url = (page.get('next_page') or {}).get('uri')
-                if not url:
-                    break
+            rows, seen = [], set()
+            for project in BOARDS:
+                url = (f'https://app.asana.com/api/1.0/projects/{project}/tasks'
+                       f'?completed_since={since}&limit=100&opt_fields={FIELDS}')
+                for _ in range(PAGES):
+                    page = self._get(url, token)
+                    for task in page['data']:
+                        if task['gid'] in seen:
+                            continue
+                        seen.add(task['gid'])
+                        boards = {(m.get('project') or {}).get('gid'): m for m in task.get('memberships') or []}
+                        membership = next((boards[gid] for gid in BOARDS if gid in boards), {})
+                        section = (membership.get('section') or {}).get('name')
+                        work_type = enum(task, WORK_TYPE_FIELD)
+                        assignee = (task.get('assignee') or {}).get('gid')
+                        if assignee == me or (assignee is None and (section == 'New' or work_type == 'Support')):
+                            rows.append({'gid': task['gid'], 'name': task['name'], 'url': task['permalink_url'],
+                                         'initiative': enum(task, FDE_INITIATIVE_FIELD) or enum(task, INITIATIVE_FIELD),
+                                         'work_type': work_type, 'section': section,
+                                         'completed': bool(task.get('completed')),
+                                         'assignee': assignee, 'created_at': task.get('created_at')})
+                    url = (page.get('next_page') or {}).get('uri')
+                    if not url:
+                        break
             return rows
         return self._cached('tickets', load)
 
@@ -124,8 +137,8 @@ class AsanaClient:
         with self.opener.open(request, timeout=TIMEOUT) as response:
             return json.load(response)
 
-    def _write(self, gid, method, path, body, unassigned_ok):
-        """Refuse a task outside Ticket Triage or assigned to someone else, then write."""
+    def _write(self, gid, build, unassigned_ok):
+        """Refuse a task outside both boards or assigned to someone else, then send build(boards)."""
         token, me = _token(self.env_path), self.me()
         if not token or me is None:
             raise AsanaError('No Asana token')
@@ -133,31 +146,35 @@ class AsanaClient:
             raise AsanaError('Bad task id')
         task = self._get(f'https://app.asana.com/api/1.0/tasks/{gid}'
                          '?opt_fields=assignee.gid,memberships.project.gid', token)['data']
-        if not any((m.get('project') or {}).get('gid') == PROJECT for m in task.get('memberships') or []):
-            raise AsanaError('The task is not in Ticket Triage')
+        boards = [gid for gid in BOARDS if gid in
+                  {(m.get('project') or {}).get('gid') for m in task.get('memberships') or []}]
+        if not boards:
+            raise AsanaError('The task is not in Ticket Triage or FDE - Sales')
         assignee = (task.get('assignee') or {}).get('gid')
         if assignee != me and not (assignee is None and unassigned_ok):
             raise AsanaError('The task is assigned to someone else' if assignee else 'The task has no assignee')
         try:
-            self._send(method, path, body, token)
+            for method, path, body in build(boards):
+                self._send(method, path, body, token)
         except OSError as error:
             raise AsanaError(f'Asana write failed: {error}') from error
         finally:
             self.forget(gid)
 
     def complete(self, gid, unassigned_ok=False):
-        self._write(gid, 'PUT', f'/tasks/{gid}', {'completed': True}, unassigned_ok)
+        self._write(gid, lambda _: [('PUT', f'/tasks/{gid}', {'completed': True})], unassigned_ok)
 
     def move(self, gid, section, unassigned_ok=False):
         if section not in SECTIONS:
             raise AsanaError(f'Unknown section: {section}')
-        self._write(gid, 'POST', f'/sections/{SECTIONS[section]}/addTask', {'task': str(gid)}, unassigned_ok)
+        self._write(gid, lambda boards: [('POST', f'/sections/{BOARDS[board][section]}/addTask', {'task': str(gid)})
+                                         for board in boards], unassigned_ok)
 
     def assign(self, gid, unassigned_ok=False):
-        self._write(gid, 'PUT', f'/tasks/{gid}', {'assignee': self.me()}, unassigned_ok)
+        self._write(gid, lambda _: [('PUT', f'/tasks/{gid}', {'assignee': self.me()})], unassigned_ok)
 
     def set_work_type(self, gid, name, unassigned_ok=False):
         if name not in WORK_TYPES:
             raise AsanaError(f'Unknown work type: {name}')
-        self._write(gid, 'PUT', f'/tasks/{gid}',
-                    {'custom_fields': {WORK_TYPE_FIELD: WORK_TYPES[name]}}, unassigned_ok)
+        self._write(gid, lambda _: [('PUT', f'/tasks/{gid}',
+                                     {'custom_fields': {WORK_TYPE_FIELD: WORK_TYPES[name]}})], unassigned_ok)
