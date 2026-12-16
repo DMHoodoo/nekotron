@@ -89,11 +89,14 @@ input[type=checkbox] { width: auto; }
 .status-working { color: #4f8ef7; }
 .status-done { color: #4cc38a; }
 #idle-toggle { margin-top: 10px; }
+#group-toggle { background: #1b1f2c; border: 1px solid #303548; border-radius: 6px; color: inherit; font: inherit; font-size: calc(12px * var(--u)); padding: 4px 8px; cursor: pointer; }
+#group-toggle[aria-pressed=true] { border-color: #4f8ef7; color: #4f8ef7; }
+.group-heading td { padding-top: 14px; font-weight: 650; }
 #help-hosts p { margin: 0; }
 </style>
 </head>
 <body>
-<header><div class="header-main"><h1>Fleet map</h1><span id="status" role="status">Connecting…</span></div><div class="header-tools"><input id="search" type="search" placeholder="Find a session" aria-label="Find a session" autocomplete="off"><button id="legend-toggle" type="button" aria-label="Toggle legend" aria-controls="legend" aria-expanded="false">?</button></div></header>
+<header><div class="header-main"><h1>Fleet map</h1><span id="status" role="status">Connecting…</span></div><div class="header-tools"><input id="search" type="search" placeholder="Find a session" aria-label="Find a session" autocomplete="off"><button id="group-toggle" type="button" aria-pressed="false">Group by initiative</button><button id="legend-toggle" type="button" aria-label="Toggle legend" aria-controls="legend" aria-expanded="false">?</button></div></header>
 <main id="main">
   <div id="table-scroll">
     <section id="needs" aria-label="Needs you" hidden></section>
@@ -186,7 +189,7 @@ let timer = null, pollSeconds = 3, loading = false, actionBusy = false;
 let assignmentChoices = '';
 let selectedContext = null;
 let overlayVersion = 0;
-let searchQuery = '', showIdle = false, tableSignature = '', needsSignature = '';
+let searchQuery = '', showIdle = false, groupByInitiative = false, tableSignature = '', needsSignature = '';
 
 function toggleLegend(open = $('legend').hidden) {
   $('legend').hidden = !open;
@@ -198,6 +201,12 @@ try { legendOpen = localStorage['fleetmap.legend'] === '1'; } catch (_) {}
 toggleLegend(legendOpen);
 $('legend-toggle').addEventListener('click', () => toggleLegend());
 $('idle-toggle').addEventListener('click', () => { showIdle = !showIdle; render(); });
+try { groupByInitiative = localStorage['fleetmap.group'] === '1'; } catch (_) {}
+$('group-toggle').addEventListener('click', () => {
+  groupByInitiative = !groupByInitiative;
+  try { localStorage['fleetmap.group'] = groupByInitiative ? '1' : '0'; } catch (_) {}
+  render();
+});
 
 // A hex token of 32 or more characters shows as its first 8 plus an ellipsis; the full text stays in the title.
 function shortIds(value) {
@@ -366,13 +375,28 @@ function sessionRow(row) {
   tr.append(name, ticket, html('td', row.initiative), status, pr, html('td', row.machine), html('td', row.ago));
   return tr;
 }
+function groupedRows(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const name = row.initiative || 'No initiative';
+    groups.set(name, [...(groups.get(name) || []), row]);
+  }
+  const names = [...groups.keys()].sort((a, b) => (a === 'No initiative') - (b === 'No initiative') || a.localeCompare(b));
+  return names.flatMap(name => {
+    const heading = html('tr', undefined, 'group-heading'), cell = html('td', `${name} (${groups.get(name).length})`);
+    cell.setAttribute('colspan', '7');
+    heading.append(cell);
+    return [heading, ...groups.get(name).map(sessionRow)];
+  });
+}
 function renderTable() {
   const rows = sessionRows().map(rowData);
   const hidden = sessionNodes().filter(node => !isShown(node, new Date())).length;
-  const signature = JSON.stringify([rows, selectedId, showIdle, hidden]);
+  const signature = JSON.stringify([rows, selectedId, showIdle, hidden, groupByInitiative]);
   if (signature === tableSignature) return;
   tableSignature = signature;
-  $('sessions-body').replaceChildren(...rows.map(sessionRow));
+  $('group-toggle').setAttribute('aria-pressed', String(groupByInitiative));
+  $('sessions-body').replaceChildren(...(groupByInitiative ? groupedRows(rows) : rows.map(sessionRow)));
   $('sessions-empty').hidden = rows.length > 0;
   $('idle-toggle').hidden = !hidden && !showIdle;
   $('idle-toggle').textContent = showIdle ? 'Hide idle' : `Show ${hidden} idle`;
