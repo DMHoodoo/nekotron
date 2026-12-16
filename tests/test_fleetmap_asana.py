@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / 'kitty'))
 from fleetmap.asana import AsanaClient, INITIATIVE_FIELD, NEW_SECTION, PROJECT, SUPPORT_FIELD
 
 TASK = {'data': {'name': 'Fleet map table', 'permalink_url': 'https://app.asana.com/0/1/9',
-                 'completed': True,
+                 'completed': True, 'assignee': {'gid': 'ME'},
                  'memberships': [{'project': {'gid': '5'}, 'section': {'name': 'Elsewhere'}},
                                  {'project': {'gid': PROJECT}, 'section': {'name': 'Closed'}}],
                  'custom_fields': [{'gid': '1', 'enum_value': {'name': 'Other'}},
@@ -32,6 +32,10 @@ class Opener:
         self.calls, self.fail, self.body = [], fail, body
 
     def open(self, request, timeout=None):
+        if '/users/me' in request.full_url:
+            if self.fail:
+                raise OSError('down')
+            return io.BytesIO(json.dumps({'data': {'gid': 'ME'}}).encode())
         self.calls.append((request.get_method(), request.full_url, timeout))
         if self.fail:
             raise OSError('down')
@@ -53,7 +57,7 @@ class AsanaClientTest(unittest.TestCase):
         opener = Opener()
         client = self.client(opener)
         want = {'name': 'Fleet map table', 'url': 'https://app.asana.com/0/1/9', 'initiative': 'Nekotron',
-                'section': 'Closed', 'completed': True, 'member': True}
+                'section': 'Closed', 'completed': True, 'member': True, 'mine': True}
         self.assertEqual(client.lookup('9'), want)
         self.now = 299
         self.assertEqual(client.lookup('9'), want)
@@ -68,10 +72,16 @@ class AsanaClientTest(unittest.TestCase):
         got = self.client(Opener(body=body)).lookup('9')
         self.assertEqual((got['member'], got['section']), (False, None))
 
+    def test_task_assigned_to_someone_else_or_nobody_is_not_mine(self):
+        for assignee in ({'gid': 'OTHER'}, None):
+            body = {'data': dict(TASK['data'], assignee=assignee)}
+            self.assertIs(self.client(Opener(body=body)).lookup('9')['mine'], False)
+
     def test_support_keeps_new_section_and_flagged_tasks_oldest_first_and_is_cached(self):
         body = {'data': [support_task('late', '2026-12-02T00:00:00Z', NEW_SECTION),
                          support_task('skip', '2026-12-01T00:00:00Z'),
-                         support_task('early', '2026-12-01T00:00:00Z', flagged=True, assignee={'name': 'Ann'})]}
+                         support_task('early', '2026-12-01T00:00:00Z', flagged=True, assignee={'gid': 'ME', 'name': 'Ann'}),
+                         support_task('other', '2026-12-01T00:00:00Z', NEW_SECTION, assignee={'gid': 'X', 'name': 'Bo'})]}
         opener = Opener(body=body)
         client = self.client(opener)
         rows = client.support()
@@ -85,6 +95,8 @@ class AsanaClientTest(unittest.TestCase):
     def test_support_follows_next_page_and_returns_none_on_failure(self):
         class Paged(Opener):
             def open(self, request, timeout=None):
+                if '/users/me' in request.full_url:
+                    return super().open(request, timeout)
                 self.calls.append(request.full_url)
                 page = {'data': [support_task('a', '1', NEW_SECTION)],
                         'next_page': {'uri': 'https://app.asana.com/next'} if len(self.calls) == 1 else None}
