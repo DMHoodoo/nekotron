@@ -9,7 +9,7 @@
 <style>
 :root { --u: 1; color-scheme: dark; font: calc(14px * var(--u))/1.5 system-ui, sans-serif; background: #10121a; color: #e4e7f0; }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 58px auto minmax(0, 1fr) auto; }
+body { margin: 0; height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 58px minmax(0, 1fr) auto; }
 header input#search { margin-left: auto; background: #1b1f2c; border: 1px solid #303548; border-radius: 6px; color: inherit; font: inherit; font-size: calc(12px * var(--u)); padding: 4px 8px; width: 180px; }
 header { display: flex; align-items: center; gap: 20px; padding: 0 22px; border-bottom: 1px solid #303548; }
 h1 { font-size: calc(18px * var(--u)); margin: 0; font-weight: 650; }
@@ -25,18 +25,16 @@ main.rail-overlay #rail { position: fixed; top: 0; right: 0; bottom: 0; width: 9
 .header-main, .header-tools { display: flex; align-items: center; gap: 20px; min-width: 0; }
 .header-tools { margin-left: auto; }
 @media (max-width: 699px) {
-  body { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  body { grid-template-rows: auto minmax(0, 1fr) auto; }
   header { flex-wrap: wrap; gap: 6px 20px; padding: 8px 14px; }
   .header-main { flex: 1 1 100%; flex-wrap: wrap; }
   .header-main > *, .header-tools > * { min-width: 0; }
   #status { flex: 1 1 100%; overflow-wrap: anywhere; }
   .header-tools { flex: 1 1 100%; margin-left: 0; }
   header input#search { margin-left: 0; flex: 1 1 auto; width: auto; min-width: 0; }
-  #map-scroll, #rail { overflow-x: hidden; }
-  .cluster-content, #rail { overflow-wrap: anywhere; word-break: break-word; }
+  #table-scroll, #rail { overflow-x: hidden; }
+  #rail { overflow-wrap: anywhere; word-break: break-word; }
 }
-#map-scroll { overflow: auto; position: relative; }
-#map { display: block; min-width: 100%; min-height: 100%; }
 #rail { position: relative; overflow: auto; padding: 20px; padding-top: 34px; border-left: 1px solid #303548; background: #161924; }
 h2 { font-size: calc(17px * var(--u)); line-height: 1.4; margin: 0 0 10px; overflow-wrap: anywhere; }
 p { margin: 8px 0; }
@@ -63,90 +61,49 @@ input, select { width: 100%; min-width: 0; }
 form button { margin-top: 8px; }
 footer { padding: 10px 22px; border-top: 1px solid #303548; background: #161924; max-height: 27vh; overflow: auto; font-size: calc(11px * var(--u)); color: #b3bcd0; }
 footer strong { color: #e4e7f0; }
-#legend-lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 3px 22px; margin-top: 5px; }
-#legend-lines p { margin: 0; }
-.swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 3px 0 6px; }
-.swatch:first-child { margin-left: 0; }
 dialog { width: min(820px, 90vw); max-height: 85vh; border: 1px solid #555f7a; border-radius: 12px; padding: 22px; background: #191e2b; color: #e4e7f0; }
 dialog::backdrop { background: #05070bd9; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font: calc(12px * var(--u))/1.5 ui-monospace, monospace; background: #0e1119; padding: 16px; max-height: 60vh; overflow: auto; }
-.region-label { fill: #e4e7f0; font-size: calc(15px * var(--u)); font-weight: 650; }
-.cluster-label { fill: #bfc9e0; font-size: calc(12px * var(--u)); }
-.fold-chip { cursor: pointer; }
-.fold-chip rect { fill: #232838; stroke: #4a5272; }
-.fold-chip text { fill: #bfc6d9; font-size: calc(11px * var(--u)); }
-.region-metrics { font-size: calc(12px * var(--u)); }
-.retired-chip { cursor: pointer; }
-.retired-chip rect { fill: #232838; stroke: #4a5272; stroke-dasharray: 3 2; }
-.retired-chip text { fill: #bfc6d9; font-size: calc(11px * var(--u)); }
-.node-label { fill: #bfc6d9; font-size: calc(10px * var(--u)); pointer-events: none; }
-.edge-badge { fill: #e4e7f0; stroke: #161924; stroke-width: 4px; paint-order: stroke; font-size: calc(10px * var(--u)); font-weight: 650; pointer-events: none; }
-.node { cursor: pointer; outline: none; }
-.node .selection { stroke: transparent; }
-.node[aria-pressed="true"] .selection, .node:focus-visible .selection { stroke: #fff; }
-.attention { filter: drop-shadow(0 0 6px #f0803c); }
-#decisions { padding: 8px 22px; display: flex; gap: 8px; overflow: auto; max-height: 130px; border-bottom: 1px solid #303548; }
-#decisions button { min-width: 260px; text-align: left; font-size: calc(12px * var(--u)); }
-#decisions button span { display: block; }
-#decisions .decision-title { font-weight: 600; }
-#decisions .decision-meta { color: #a0a8be; }
 .decision-card { border: 1px solid #303548; border-radius: 6px; padding: 8px; margin-bottom: 8px; }
-.cluster-content { font-size: calc(12px * var(--u)); padding: calc(10px * var(--u)); overflow: auto; overflow-wrap: anywhere; height: 100%; box-sizing: border-box; }
-.cluster-content p { margin: calc(6px * var(--u)) 0; }
-.cluster-heading { display: flex; align-items: flex-start; gap: calc(10px * var(--u)); }
-.cluster-heading button { font-size: calc(12px * var(--u)); padding: 3px 6px; }
-.cluster-heading .cluster-toggle, .cluster-heading .cluster-name { font-weight: 650; font-size: calc(14px * var(--u)); }
-.cluster-heading .cluster-toggle { flex: none; }
-.cluster-name { flex: 1 1 0; min-width: 0; padding-top: 3px; }
-.cluster-name { cursor: pointer; }
-.cluster-name:hover { text-decoration: underline; }
-.cluster-name:focus-visible { outline: 2px solid #9dbdff; outline-offset: 2px; }
-.stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.stepper span:first-child { flex-basis: 100%; }
-.stepper i { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; border: 1px solid #77839e; }
-.stepper i.reached { background: #4f8ef7; }
-.stepper i.current { outline: 2px solid #d2e1ff; outline-offset: 2px; }
-.cluster-summary { margin: calc(6px * var(--u)) 0; color: #bfc6d9; }
-.cluster-status { margin: calc(4px * var(--u)) 0; color: #8f98b3; }
-.cluster-status.amber { color: #ffba71; }
-.status-rejected { margin: calc(4px * var(--u)) 0; color: #ff8a8a; }
-.slice-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; margin-top: calc(6px * var(--u)); }
-.slice-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.slice-row .segments { grid-column: 1 / -1; }
 table { border-collapse: collapse; font-size: calc(11px * var(--u)); margin-top: 12px; width: 100%; }
-.matrix { min-width: 1130px; table-layout: fixed; }
 th, td { text-align: left; border: 1px solid #374058; padding: 8px; vertical-align: top; overflow-wrap: anywhere; }
 th { color: #bfc9e0; }
-.matrix th:first-child { width: 130px; }
-.matrix th:nth-child(5) { width: 180px; }
-.matrix th:nth-child(6) { width: 150px; }
-.matrix th:last-child { width: 165px; }
-.chip { display: block; margin: 3px 0; padding: 2px 4px; border: 1px solid #555f7a; border-radius: 4px; font-size: calc(10px * var(--u)); }
-.pass, .accepted, .merged { color: #4cc38a; }
-.revise, .stale { color: #ffba71; }
-.pending { color: #a0a8be; }
-.stale { display: block; margin-top: 4px; }
-.segments { display: flex; gap: 2px; height: calc(26px * var(--u)); margin: calc(5px * var(--u)) 0; }
-.segments button { min-width: 0; border: 0; white-space: nowrap; padding: 0; border-radius: 2px; font-size: calc(9px * var(--u)); color: #fff; overflow: hidden; }
-.live-node { display: inline-flex; flex-direction: column; align-items: center; width: 66px; vertical-align: top; }
-.live-node span { font-size: calc(10px * var(--u)); text-align: center; overflow-wrap: anywhere; }
 input[type=checkbox] { width: auto; }
 #overlay-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 #context-details { white-space: pre-wrap; overflow-wrap: anywhere; }
 #context-rail { margin-bottom: 20px; }
-#decisions { align-items: center; }
-#decisions strong.needs-you { color: #f0803c; }
-#decisions.empty { padding: 4px 22px; max-height: none; }
-#decisions button.decision-chip { border-color: #f0803c; }
-#decisions .attention-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #f0803c; box-shadow: 0 0 6px #f0803c; }
+#table-scroll { overflow: auto; padding: 14px 22px; }
+#needs { margin-bottom: 18px; }
+#needs h2 { font-size: calc(14px * var(--u)); margin-bottom: 6px; color: #f0803c; }
+.need-row { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid #5a3a22; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
+#sessions { margin: 0; }
+#sessions th { font-size: calc(11px * var(--u)); text-transform: uppercase; letter-spacing: .06em; }
+#sessions td { font-size: calc(13px * var(--u)); vertical-align: middle; }
+#sessions tr.row { cursor: pointer; }
+#sessions tr.row:hover, #sessions tr.selected { background: #1b1f2c; }
+#sessions a { color: #acc8ff; }
+.amber { color: #ffba71; }
+.status-needs-you { color: #f0803c; font-weight: 650; }
+.status-stalled { color: #ffba71; }
+.status-working { color: #4f8ef7; }
+.status-done { color: #4cc38a; }
+#idle-toggle { margin-top: 10px; }
+#help-hosts p { margin: 0; }
 </style>
 </head>
 <body>
 <header><div class="header-main"><h1>Fleet map</h1><span id="status" role="status">Connecting…</span></div><div class="header-tools"><input id="search" type="search" placeholder="Find a session" aria-label="Find a session" autocomplete="off"><button id="legend-toggle" type="button" aria-label="Toggle legend" aria-controls="legend" aria-expanded="false">?</button></div></header>
-<nav id="decisions" aria-label="Decision strip"></nav>
 <main id="main">
-  <div id="map-scroll"><svg id="map" xmlns="http://www.w3.org/2000/svg" aria-label="Agent sessions grouped by host and cluster"><defs><pattern id="stalled-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#f3d18a" stroke-width="2"/></pattern></defs><g id="regions"></g><g id="edges" pointer-events="none"></g><g id="clusters"></g></svg></div>
+  <div id="table-scroll">
+    <section id="needs" aria-label="Needs you" hidden></section>
+    <table id="sessions" aria-label="Sessions">
+      <thead><tr><th>Session</th><th>Ticket</th><th>Initiative</th><th>Status</th><th>PR</th><th>Machine</th><th>Last activity</th></tr></thead>
+      <tbody id="sessions-body"></tbody>
+    </table>
+    <p id="sessions-empty" class="muted" hidden>No sessions are working.</p>
+    <button id="idle-toggle" type="button" class="link" hidden></button>
+  </div>
   <div id="rail-backdrop" hidden></div>
   <aside id="rail" aria-label="Session details" hidden>
       <button id="rail-close" type="button" aria-label="Close details">×</button>
@@ -203,83 +160,33 @@ input[type=checkbox] { width: auto; }
   </aside>
 </main>
 <footer id="legend" aria-label="Legend" hidden>
-  <strong>Legend</strong>
-  <div id="legend-lines">
-    <p><strong>States:</strong> <span class="swatch" style="background:#4f8ef7"></span>Working <span class="swatch" style="background:#4cc38a"></span>Done <span class="swatch" style="background:#f0803c"></span>Needs you (glow) <span class="swatch" style="background:#6b7394"></span>Idle.</p>
-    <p><strong>Pulse:</strong> Working nodes pulse from radius 11 to 16 every 1.6 seconds.</p>
-    <p><strong>Hollowing · it:</strong> Solid under 1h; center opacity falls linearly to 15% at 48h. Unknown activity stays solid.</p>
-    <p><strong>Ring fill · you:</strong> White fills clockwise over 24h since your last message; radius 17, width 3, muted background.</p>
-    <p><strong>Gray ring:</strong> Solid gray after 24h.</p>
-    <p><strong>Dashed ring:</strong> After 7d, gray dashes of 3px with 3px gaps.</p>
-    <p><strong>Dotted ring:</strong> Never addressed; 2px marks with 3px gaps.</p>
-    <p><strong>Subagents:</strong> Radius 6, joined to a parent by a 20px line when space allows; overflow uses free grid slots with longer parent links.</p>
-    <p><strong>Edge kinds:</strong> Solid = message, dashed = dispatch, thin gray = subagent.</p>
-    <p><strong>Traffic:</strong> Select or hover a node to see its message and dispatch edges. Other nodes show an edge count, capped at 9+.</p>
-    <p><strong>Edge age:</strong> Full opacity under 10m; fades linearly to 25% at 60m, then stays at 25%.</p>
-    <p><strong>Stepper:</strong> Seven dots: Goal, Design, Plan (readiness), Implementing, Review, Delivery, Accepted. Blue through current stage; outlined dot is current. Stage is not verified progress.</p>
-    <p><strong>Package segments:</strong> Width S=1, M=2, L=3. Planned gray, assigned violet, running blue, returned teal, verified green, blocked orange. Only verified units count.</p>
-    <p><strong>Review chips:</strong> Test quality, code standards, commenting, general code; green pass, amber revise, gray pending. Gate cells show verdict and date.</p>
-    <p><strong>Evidence stale:</strong> Amber marker means the head moved after passed evidence; select it for commits when available.</p>
-    <p><strong>Stalled hatch:</strong> Diagonal stripes over a working node mean transcript and terminal output have not changed for 10 minutes.</p>
-    <p><strong>Regions:</strong> Free memory, swap used, workers/cap. Amber when free memory is below 40% or workers exceed cap. Unreachable probes show blanks.</p>
-    <p><strong>Ladder:</strong> Asked → Working (commits ahead) → PR (number, draft and checks) → Merged. Hand-set project stages are labeled separately.</p>
-    <p><strong>Decisions:</strong> Open C/D items and unratified B defaults; B ordered by apply-by. Live nodes use map encodings with host tags.</p>
-  </div>
+  <strong>Help</strong>
+  <p>Rows sort by status: Needs you, Stalled, Working, Done. Idle sessions are hidden. A Done row leaves the table at local midnight. The ticket is the first Ticket Triage task link in the session.</p>
+  <div id="help-hosts"></div>
 </footer>
 <dialog id="overlay" aria-labelledby="overlay-title">
   <h2 id="overlay-title"></h2><p id="overlay-text"></p><pre id="screen" tabindex="0" hidden></pre>
   <form id="send-form" hidden><label for="send-text">Line to send</label><input id="send-text" autocomplete="off" required><button id="send-submit" type="submit">Send line</button></form>
-  <form id="broadcast-form" hidden><label for="broadcast-text">Line to send</label><input id="broadcast-text" required autocomplete="off"><label><input id="include-terminals" type="checkbox"> Include terminal-only nodes</label><p id="broadcast-count"></p><button type="submit">Confirm send to all</button></form>
-  <button id="confirm-batch" class="danger" type="button" hidden>Close all</button>
   <div id="overlay-error" class="error" role="alert" hidden></div>
   <div class="dialog-buttons"><button id="cancel-overlay" type="button">Cancel</button><button id="confirm-close" type="button" class="danger" hidden>Close it</button></div>
 </dialog>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const NS = 'http://www.w3.org/2000/svg';
-const colors = {working: '#4f8ef7', done: '#4cc38a', attention: '#f0803c', idle: '#6b7394'};
 const key = new URLSearchParams(location.search).get('key') || '';
-const positions = new Map(); // Keyed by node id; ordinary polls retain the layout.
-const regions = new Map();
-const clusters = new Map();
-const nodeViews = new Map();
-const BASE_MIN_REGION = 420, BASE_CELL = 70, BASE_GAP = 16;
 const LARGE_SCREEN = 2200, LARGE_RATIO = 14 / 12;
 function uiScale() { return viewportWidth() >= LARGE_SCREEN ? LARGE_RATIO : 1; }
-function baseFontPx() { return 12 * uiScale(); }
-let appliedScale = 1, refocusNode = null, returnNode = null;
 function applyScale() {
-  const scale = uiScale();
   if (typeof document !== 'undefined' && document.documentElement?.style?.setProperty)
-    document.documentElement.style.setProperty('--u', String(scale));
-  if (scale === appliedScale) return;
-  appliedScale = scale;
-  const active = typeof document !== 'undefined' ? document.activeElement : null;
-  for (const [id, view] of nodeViews) {
-    if (active && view.group === active) refocusNode = id;
-    if (railReturnFocus && view.group === railReturnFocus) returnNode = id;
-    view.group.remove?.();
-  }
-  nodeViews.clear();
-  layoutModeSignature = '';
+    document.documentElement.style.setProperty('--u', String(uiScale()));
 }
-
-let layoutSignature = '', layoutModeSignature = '';
-let regionOrder = [];
-let snapshot = {hosts: [], nodes: [], edges: []};
-let nodes = new Map(), selectedId = null, hoveredId = null, dialogNodeId = null, closeToken = null;
+let snapshot = {hosts: [], nodes: []};
+let nodes = new Map(), selectedId = null, dialogNodeId = null, closeToken = null;
 let timer = null, pollSeconds = 3, loading = false, actionBusy = false;
-let gradientId = 0, assignmentChoices = '';
-const stages = ['goal', 'design', 'plan', 'implementing', 'review', 'delivery', 'accepted'];
-const stageLabels = ['Goal', 'Design', 'Plan (readiness)', 'Implementing', 'Review', 'Delivery', 'Accepted'];
-const packageColors = {planned: '#6b7394', assigned: '#8567b4', running: '#4f8ef7', returned: '#277c8b', verified: '#298456', blocked: '#a95b28'};
-const expanded = new Set(), unfolded = new Set(), foldChips = new Map(), retiredChips = new Map();
-let selectedContext = null, selectedCluster = null, broadcastCluster = null, closeBatch = [];
+let assignmentChoices = '';
+let selectedContext = null;
 let overlayVersion = 0;
-let miniViews = [];
-let stateFilter = null, searchQuery = '';
-let decisionSignature = '';
+let searchQuery = '', showIdle = false, tableSignature = '', needsSignature = '';
 
 function toggleLegend(open = $('legend').hidden) {
   $('legend').hidden = !open;
@@ -290,13 +197,8 @@ let legendOpen = false;
 try { legendOpen = localStorage['fleetmap.legend'] === '1'; } catch (_) {}
 toggleLegend(legendOpen);
 $('legend-toggle').addEventListener('click', () => toggleLegend());
+$('idle-toggle').addEventListener('click', () => { showIdle = !showIdle; render(); });
 
-function svg(tag, attributes = {}, text) {
-  const element = document.createElementNS(NS, tag);
-  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
-  if (text !== undefined) element.textContent = text;
-  return element;
-}
 // A hex token of 32 or more characters shows as its first 8 plus an ellipsis; the full text stays in the title.
 function shortIds(value) {
   const full = String(value);
@@ -342,78 +244,10 @@ function showError(error, inDialog = false) {
     $('overlay-error').hidden = false;
   }
 }
-function clusterKey(node) { return JSON.stringify([node.host, node.cluster || 'Unsorted']); }
 
-function ensureRegion(host) {
-  if (regions.has(host.name)) return regions.get(host.name);
-  const group = svg('g');
-  const background = svg('rect', {y: 10, rx: 12, fill: '#141824'});
-  const label = svg('text', {y: 38, class: 'region-label'});
-  const metrics = svg('text', {y: 62, fill: '#a0a8be', class: 'region-metrics'});
-  const badge = svg('g');
-  badge.append(svg('rect', {y: 22, width: 99, height: 22, rx: 5, fill: '#702e38'}), svg('text', {x: 10, y: 37, fill: '#ffd2d7', 'font-size': 11}, 'unreachable'));
-  group.append(background, label, metrics, badge);
-  $('regions').append(group);
-  const region = {group, background, label, metrics, badge};
-  regions.set(host.name, region);
-  return region;
-}
-function ensureCluster(node) {
-  const id = clusterKey(node);
-  if (clusters.has(id)) return clusters.get(id);
-  const group = svg('g');
-  const background = svg('rect', {rx: 10, fill: 'none', stroke: '#4b546d', 'stroke-dasharray': '5 5'});
-  const content = svg('foreignObject', {x: 0, y: 0});
-  const panel = document.createElement('div'); panel.className = 'cluster-content';
-  content.append(panel);
-  const grid = svg('g');
-  group.append(background, content, grid);
-  $('clusters').append(group);
-  const cluster = {id, name: node.cluster || 'Unsorted', host: node.host, group, background, content, panel, grid};
-  clusters.set(id, cluster);
-  return cluster;
-}
-function clusterInfo(cluster) { return snapshot.clusters?.[cluster.name] || {}; }
-function clusterRun(cluster) { return snapshot.runs?.[clusterInfo(cluster).run]; }
-function clusterRetired(cluster) {
-  return (clusterInfo(cluster).retired_workers || []).filter(worker => worker.host === cluster.host);
-}
-function retiredPseudo(worker) {
-  return {id: 'retired:' + worker.dispatchId, title: worker.title, state: 'idle', doing: '', last_said: '', purpose: '', repo: '', branch: ''};
-}
-function clusterItems(cluster) { return snapshot.nodes.filter(node => clusterKey(node) === cluster.id); }
-function nodeText(node) {
-  return typeof node === 'string' ? node : node.textContent || (node.children || []).map(nodeText).join('');
-}
-// Estimated from the rendered lines so layout needs no browser measurement and stays deterministic.
-function panelContentHeight(panel, width) {
-  const u = uiScale(), pad = 10 * u, margin = 6 * u, line = 18 * u;
-  const columns = Math.max(8, Math.floor((width - 2 * pad) / (6.6 * u)));
-  let total = 0;
-  for (const child of panel.children || []) {
-    const className = String(child.className || '');
-    if (className.includes('cluster-heading')) {
-      // The 14px bold name wraps beside the 26px toggle, never beneath it.
-      const name = nodeText((child.children || [])[1] || ''), available = width - 2 * pad - 26 * u - 10 * u;
-      total += Math.max(32 * u, Math.ceil(name.length * 8.5 * u / available) * 21 * u + 12 * u);
-      continue;
-    }
-    // A slice row is one ellipsized line, a 6px margin and the 26px segment bar with 5px margins.
-    if (className.includes('slice-row')) { total += line + margin + 36 * u; continue; }
-    total += Math.max(1, Math.ceil(nodeText(child).length / columns)) * line + margin;
-  }
-  // Adjacent margins collapse to 6 px; the panel's own 10 px padding top and bottom is counted once.
-  return total ? total + 2 * pad : 0;
-}
 function lastTouched(node) {
   const stamps = [node.you_at, node.it_at].filter(stamp => stamp != null);
   return stamps.length ? Math.max(...stamps) : null;
-}
-function foldable(node, now = Date.now() / 1000) {
-  if (node.state !== 'idle' && node.state !== 'done') return false;
-  if (node.never_prompted === true) return true;
-  const touched = lastTouched(node);
-  return touched !== null && now - touched > 24 * 3600;
 }
 function nodeMatches(node, query) {
   const needle = String(query || '').trim().toLowerCase();
@@ -421,355 +255,9 @@ function nodeMatches(node, query) {
   return ['title', 'purpose', 'doing', 'last_said', 'repository', 'repo', 'branch']
     .some(field => String(node[field] ?? '').toLowerCase().includes(needle));
 }
-function isFolded(node) {
-  return foldable(node) && node.id !== selectedId && !unfolded.has(clusterKey(node)) &&
-    !(searchQuery && nodeMatches(node, searchQuery));
-}
-function layoutFleet(hosts) {
-  const scale = uiScale(), MIN_REGION = BASE_MIN_REGION * scale, CELL = BASE_CELL * scale, GAP = BASE_GAP * scale;
-  const ordered = [...snapshot.nodes].sort((a, b) => a.id.localeCompare(b.id));
-  const viewport = $('map-scroll').clientWidth;
-  const phone = viewportWidth() < 700;
-  const mode = JSON.stringify([viewport, phone, scale, [...expanded].sort()]);
-  const repack = mode !== layoutModeSignature;
-  layoutModeSignature = mode;
-  let width = Math.max(viewport, phone ? 0 : hosts.length * MIN_REGION);
-  const signature = JSON.stringify([width, hosts.map(host => host.name), [...expanded], [...unfolded],
-    ordered.filter(isFolded).map(node => node.id),
-    ordered.map(node => [node.id, clusterKey(node), node.kind, node.parent]),
-    Object.values(snapshot.runs || {}).map(run => [run.run, run.rows.map(row => [row.id, row.live])]),
-    Object.values(snapshot.clusters || {}).map(info => [info.name, info.run, info.matrix_host, info.fallbacks, info.waiting, info.stalled, info.short_name, (info.retired_workers || []).map(worker => [worker.host, worker.dispatchId])]),
-    Object.values(snapshot.runs || {}).map(run => run.now)]);
-  if (signature === layoutSignature && !repack) return;
-  layoutSignature = signature;
-  const members = new Map();
-  for (const node of ordered) {
-    const id = clusterKey(node);
-    if (!members.has(id)) members.set(id, []);
-    members.get(id).push(node);
-  }
-  // A projection can outlive its Chief session. Keep its matrix accessible.
-  for (const info of Object.values(snapshot.clusters || {})) {
-    if (info.run && !members.has(JSON.stringify([info.matrix_host, info.name])))
-      members.set(JSON.stringify([info.matrix_host, info.name]), []);
-    for (const worker of info.retired_workers || []) {
-      const key = JSON.stringify([worker.host, info.name]);
-      if (!members.has(key)) members.set(key, []);
-    }
-  }
-  // Membership changes never redistribute established host widths or cluster boxes.
-  if (repack) {
-    positions.clear();
-    for (const cluster of clusters.values()) delete cluster.geometry;
-    for (const region of regions.values()) delete region.geometry;
-  }
-  const retiredKeys = new Set();
-  const initialRegionWidth = phone ? viewport : width / Math.max(1, hosts.length);
-  let regionX = 0, regionY = 0, height = 100;
-  for (const host of hosts) {
-    const region = ensureRegion(host);
-    if (phone) region.geometry = {x: 0, width: viewport};
-    else if (!region.geometry) {
-      regionX = Math.max(regionX, ...[...regions.values()].map(r => r.geometry ? r.geometry.x + r.geometry.width : 0));
-      region.geometry = {x: regionX, width: repack ? initialRegionWidth : MIN_REGION};
-    }
-    regionX = region.geometry.x;
-    region.group.setAttribute('transform', `translate(0 ${regionY})`);
-    const regionWidth = region.geometry.width, available = regionWidth - 36;
-    region.background.setAttribute('x', regionX + 8);
-    region.background.setAttribute('width', regionWidth - 16);
-    region.label.setAttribute('x', regionX + 24);
-    region.metrics.setAttribute('x', regionX + 24);
-    region.badge.setAttribute('transform', `translate(${regionX + regionWidth - 124 * scale} 0) scale(${scale})`);
-    const groups = [...members.entries()].filter(([id]) => JSON.parse(id)[0] === host.name)
-      .sort(([a], [b]) => a.localeCompare(b));
-    let x = 0, y = 82;
-    for (const [id, items] of groups) {
-      const cluster = ensureCluster({host: host.name, cluster: JSON.parse(id)[1]});
-      const run = clusterRun(cluster), open = expanded.has(id);
-      const saved = cluster.geometry;
-      const baseWidth = saved?.baseWidth ?? Math.min(available, Math.max(340, Math.ceil(Math.sqrt(items.length)) * CELL + 20));
-      const clusterWidth = saved?.width ?? (open ? available : baseWidth);
-      const info = clusterInfo(cluster);
-      if (items.length || (info.run && info.matrix_host === host.name) || clusterRetired(cluster).length) renderCluster(cluster);
-      const contentHeight = open ? 0 : panelContentHeight(cluster.panel, clusterWidth);
-      const headerHeight = contentHeight;
-      if (saved) { x = saved.left; y = saved.baseTop; }
-      else {
-        // Skyline packing: the box goes where its own width fits highest, whatever the neighbors' heights.
-        const placedBoxes = [...clusters.values()].filter(c => c.id !== id && c.host === host.name && c.geometry)
-          .map(c => c.geometry);
-        let best = null;
-        for (const candidate of [0, ...placedBoxes.map(box => box.left + box.width + GAP)]) {
-          if (candidate && candidate + clusterWidth > available) continue;
-          const top = Math.max(82, ...placedBoxes.filter(box => candidate < box.left + box.width && box.left < candidate + clusterWidth)
-            .map(box => box.top + box.height + GAP));
-          if (!best || top < best.y || (top === best.y && candidate < best.x)) best = {x: candidate, y: top};
-        }
-        ({x, y} = best);
-      }
-      const columns = Math.max(1, Math.floor((baseWidth - 20) / CELL));
-      // Slots belong to node IDs, so expansion never rearranges untouched grids.
-      const chipId = 'fold:' + id, foldedNodes = items.filter(isFolded);
-      const sorted = items.filter(node => !isFolded(node)).sort((a, b) => (a.kind === 'subagent') - (b.kind === 'subagent'));
-      if (foldedNodes.length) sorted.push({id: chipId, kind: 'chip'}); else positions.delete(chipId);
-      const retiredId = 'retired:' + id;
-      if (clusterRetired(cluster).length) { sorted.push({id: retiredId, kind: 'chip'}); retiredKeys.add(retiredId); }
-      else positions.delete(retiredId);
-      const slots = new Map(), preserved = new Set();
-      // A folded node keeps its slot reserved, so unfolding puts it back where it was.
-      const heldSlots = foldedNodes.map(node => [node, positions.get(node.id)])
-        .filter(([, old]) => old?.cluster === id && old.columns === columns);
-      for (const [node, old] of heldSlots) slots.set(node.id, old.slot);
-      for (const node of sorted) {
-        const old = positions.get(node.id);
-        if (old?.cluster === id && old.columns === columns) { slots.set(node.id, old.slot); preserved.add(node.id); }
-      }
-      // A node that is drawn again must not share its slot with the chip.
-      if (preserved.has(chipId) && sorted.some(node => node.id !== chipId && preserved.has(node.id) &&
-          slots.get(node.id) === slots.get(chipId))) { preserved.delete(chipId); slots.delete(chipId); }
-      if (foldedNodes.length && !preserved.has(chipId) && heldSlots.length) {
-        slots.set(chipId, slots.get(heldSlots[0][0].id)); slots.delete(heldSlots[0][0].id);
-      }
-      // A retired chip is 96 px wide; at the first or last column it shifts inward over the neighboring slot.
-      const chipNeighbor = slot => {
-        const column = slot % columns;
-        return columns < 2 ? null : column === 0 ? slot + 1 : column === columns - 1 ? slot - 1 : null;
-      };
-      if (preserved.has(retiredId)) {
-        const neighbor = chipNeighbor(slots.get(retiredId));
-        if (neighbor !== null && sorted.some(node => node.id !== retiredId && slots.get(node.id) === neighbor)) {
-          preserved.delete(retiredId); slots.delete(retiredId);
-        }
-      }
-      for (const node of sorted) {
-        let slot = slots.get(node.id);
-        if (preserved.has(node.id)) continue;
-        if (slot === undefined) {
-          slot = 0;
-          const blocked = candidate => {
-            const px = regionX + 28 + x + CELL / 2 + candidate % columns * CELL;
-            const py = y + headerHeight + 28 + Math.floor(candidate / columns) * CELL;
-            return [...clusters.values()].some(other => {
-              const box = other.geometry;
-              return other.id !== id && box && other.host === host.name &&
-                px + 30 > regionX + 18 + box.left && px - 30 < regionX + 18 + box.left + box.width &&
-                py + 40 > box.top && py - 30 < box.top + box.height;
-            });
-          };
-          const reserved = preserved.has(retiredId) ? chipNeighbor(slots.get(retiredId)) : null;
-          const takenByChip = candidate => node.id === retiredId && chipNeighbor(candidate) !== null &&
-            [...slots.values()].includes(chipNeighbor(candidate));
-          while ([...slots.values()].includes(slot) || slot === reserved || takenByChip(slot) || blocked(slot)) slot++;
-          slots.set(node.id, slot);
-        }
-        positions.set(node.id, {cluster: id, slot, columns,
-          x: CELL / 2 + slot % columns * CELL, y: 28 + Math.floor(slot / columns) * CELL});
-      }
-      // Retain the map's short parent attachments without changing reserved slots.
-      for (const node of sorted) {
-        if (node.kind !== 'subagent' || preserved.has(node.id)) continue;
-        const parent = positions.get(node.parent), point = positions.get(node.id);
-        if (!parent || parent.cluster !== id) continue;
-        // Outer selection rings: 22 px for a node, 22 * SUBAGENT_SCALE for a dot; keep a 4 px gap.
-        const stroke = 1.5, dotRadius = 22 * scale * SUBAGENT_SCALE, reach = 22 * scale + dotRadius + 4 + stroke;
-        for (let direction = 0; direction < 8; direction++) {
-          const angle = direction * Math.PI / 4;
-          const candidate = {x: parent.x + reach * Math.cos(angle), y: parent.y + reach * Math.sin(angle)};
-          if (candidate.x < 20 || candidate.x > baseWidth - 40 || candidate.y < 20) continue;
-          // Labels sit centered 26-42 px (times the scale step) under each drawn node; a dot must not land on one.
-          if (sorted.some(other => {
-            if (other.kind === 'chip' || other.kind === 'subagent') return false;
-            const at = positions.get(other.id), nearX = Math.max(at.x - CELL / 2, Math.min(candidate.x, at.x + CELL / 2)),
-              nearY = Math.max(at.y + 26 * scale, Math.min(candidate.y, at.y + 42 * scale));
-            return Math.hypot(candidate.x - nearX, candidate.y - nearY) < dotRadius;
-          })) continue;
-          if (sorted.some(other => {
-            if (other.id === node.id) return false;
-            const occupied = positions.get(other.id);
-            return Math.hypot(occupied.x - candidate.x, occupied.y - candidate.y) <
-              (other.kind === 'subagent' ? dotRadius : 22) + dotRadius + 4 + stroke - 1e-6;
-          })) continue;
-          Object.assign(point, candidate); break;
-        }
-      }
-      const bodyHeight = open ? (run ? 75 + run.rows.reduce((sum, row) => sum + Math.max(150, Math.ceil(row.live.length / 2) * 76 + 20), 0) : 85 + items.length * 78)
-        : sorted.length ? Math.max(...sorted.map(node => positions.get(node.id).y + 42 * scale)) : 0;
-      const clusterHeight = headerHeight + bodyHeight + (bodyHeight ? 20 * scale : 0);
-      cluster.geometry = {left: x, top: y, baseTop: y, width: clusterWidth, baseWidth,
-        headerHeight, height: clusterHeight};
-      Object.assign(cluster, {x: regionX + 28 + x, headerHeight});
-      cluster.background.setAttribute('width', clusterWidth);
-      cluster.background.setAttribute('height', clusterHeight);
-      cluster.content.setAttribute('width', clusterWidth);
-      cluster.content.setAttribute('height', open ? clusterHeight : headerHeight);
-      cluster.grid.setAttribute('transform', `translate(10 ${headerHeight})`);
-      cluster.grid.style.display = open ? 'none' : '';
-    }
-    // A cluster whose content grew pushes the clusters below it down; shrinking restores them.
-    const placed = [];
-    const stacked = groups.map(([id]) => clusters.get(id))
-      .sort((a, b) => a.geometry.baseTop - b.geometry.baseTop || a.geometry.left - b.geometry.left);
-    for (const cluster of stacked) {
-      const box = cluster.geometry;
-      let top = box.baseTop;
-      for (const above of placed)
-        if (above.baseTop < box.baseTop && box.left < above.left + above.width && above.left < box.left + box.width)
-          top = Math.max(top, above.top + above.height + GAP);
-      box.top = top;
-      cluster.y = regionY + top + box.headerHeight;
-      cluster.group.setAttribute('transform', `translate(${regionX + 18 + box.left} ${regionY + top})`);
-      placed.push(box);
-    }
-    const bottom = Math.max(82, ...[...clusters.values()].filter(c => c.host === host.name && c.geometry)
-      .map(c => c.geometry.top + c.geometry.height));
-    region.background.setAttribute('height', bottom + 16);
-    height = Math.max(height, regionY + bottom + 26);
-    region.bounds = {y: regionY, height: bottom + 26};
-    if (phone) regionY += bottom + 26;
-    regionX += regionWidth;
-    width = Math.max(width, regionX);
-  }
-  const foldedKeys = new Set(ordered.filter(isFolded).map(clusterKey));
-  for (const id of positions.keys()) {
-    if (id.startsWith('fold:["')) { if (!foldedKeys.has(id.slice(5))) positions.delete(id); }
-    else if (id.startsWith('retired:["')) { if (!retiredKeys.has(id)) positions.delete(id); }
-    else if (!nodes.has(id)) positions.delete(id);
-  }
-  $('map').setAttribute('width', width);
-  $('map').setAttribute('height', height);
-}
-const SUBAGENT_SCALE = 6 / 11;
-function makeNode(node, register = true) {
-  const small = node.kind === 'subagent';
-  // A subagent draws every ring at the same proportion to its 6 px core as a full node's 11 px core.
-  const s = uiScale(), k = (small ? SUBAGENT_SCALE : 1) * s;
-  const group = svg('g', {class: 'node', role: 'button', tabindex: 0});
-  const title = svg('title');
-  const hit = svg('circle', {r: 24 * k, fill: 'transparent'});
-  const selection = svg('circle', {r: 22 * k, fill: 'none', 'stroke-width': 1, class: 'selection'});
-  const gradient = svg('radialGradient', {id: `age-${++gradientId}`});
-  const center = svg('stop', {offset: '0%'}), rim = svg('stop', {offset: '100%'});
-  gradient.append(center, rim);
-  const defs = svg('defs');
-  defs.append(gradient);
-  const pulse = svg('circle', {r: 11 * k, fill: 'none', 'stroke-width': 1.5 * k, opacity: .6});
-  pulse.append(svg('animate', {attributeName: 'r', values: `${11 * k};${16 * k}`, dur: '1.6s', repeatCount: 'indefinite'}), svg('animate', {attributeName: 'opacity', values: '.6;0', dur: '1.6s', repeatCount: 'indefinite'}));
-  const body = svg('circle', {r: (small ? 6 : 11) * s, fill: `url(#${gradient.id})`});
-  const hatch = svg('circle', {r: (small ? 6 : 11) * s, fill: 'url(#stalled-hatch)', 'pointer-events': 'none'});
-  const ringBackground = svg('circle', {r: 17 * k, fill: 'none', stroke: 'rgba(127,127,127,.25)', 'stroke-width': 3 * k});
-  const ring = svg('circle', {r: 17 * k, fill: 'none', 'stroke-width': 3 * k, transform: 'rotate(-90)'});
-  const label = svg('text', {y: 36 * s, 'text-anchor': 'middle', class: 'node-label'});
-  const badge = svg('text', {x: (small ? 10 : 16) * s, y: (small ? -9 : -13) * s, 'text-anchor': 'middle', class: 'edge-badge'});
-  // Decorative rings can cross a short parent attachment, but must not steal clicks.
-  for (const decoration of [selection, ringBackground, ring, pulse]) decoration.setAttribute('pointer-events', 'none');
-  group.append(defs, title, hit, selection, ringBackground, ring, pulse, body, hatch, label, badge);
-  if (small) label.style.display = 'none';
-  group.addEventListener('click', () => selectNode(node.id));
-  group.addEventListener('keydown', event => {
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectNode(node.id); }
-  });
-  group.addEventListener('mouseenter', () => { hoveredId = node.id; paintFocus(); });
-  group.addEventListener('mouseleave', () => {
-    if (hoveredId === node.id) { hoveredId = null; paintFocus(); }
-  });
-  const view = {radius: 17 * k, group, title, center, rim, pulse, body, hatch, ring, label, badge};
-  if (register) nodeViews.set(node.id, view);
-  return view;
-}
-function updateNode(node) {
-  const position = positions.get(node.id), cluster = clusters.get(position.cluster);
-  const view = nodeViews.get(node.id) || makeNode(node);
-  if (view.group.parentNode !== cluster.grid) cluster.grid.append(view.group);
-  view.group.style.display = '';
-  view.group.setAttribute('transform', `translate(${position.x} ${position.y})`);
-  paintNode(node, view);
-  if (refocusNode === node.id) { refocusNode = null; view.group.focus?.(); }
-  if (returnNode === node.id) { returnNode = null; railReturnFocus = view.group; }
-}
-// Keeps a chip's rectangle inside its box: at least the 10 px panel padding from each edge.
-function chipX(cluster, position, half) {
-  const grid = cluster.geometry ? cluster.geometry.width - 20 : Infinity;
-  return Math.min(Math.max(position.x, half), Math.max(half, grid - half));
-}
-function paintFoldChips() {
-  for (const chip of foldChips.values()) chip.style.display = 'none';
-  for (const cluster of clusters.values()) {
-    const count = clusterItems(cluster).filter(isFolded).length, position = positions.get('fold:' + cluster.id);
-    if (!count || !position) continue;
-    let chip = foldChips.get(cluster.id);
-    if (!chip) {
-      chip = svg('g', {class: 'fold-chip', role: 'button', tabindex: 0});
-      chip.append(svg('rect', {x: -26, y: -11, width: 52, height: 22, rx: 11}), svg('text', {y: 4, 'text-anchor': 'middle'}));
-      const unfold = () => { unfolded.add(cluster.id); render(); };
-      chip.addEventListener('click', unfold);
-      chip.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); unfold(); }
-      });
-      foldChips.set(cluster.id, chip);
-    }
-    chip.children[1].textContent = `${count} idle`;
-    chip.setAttribute('aria-label', `${count} idle sessions folded; show them`);
-    chip.setAttribute('transform', `translate(${chipX(cluster, position, 26)} ${position.y})`);
-    if (chip.parentNode !== cluster.grid) cluster.grid.append(chip);
-    chip.style.display = '';
-    chip.style.opacity = clusterItems(cluster).filter(isFolded).every(nodeDimmed) ? .25 : 1;
-  }
-}
-function paintRetiredChips() {
-  for (const chip of retiredChips.values()) chip.style.display = 'none';
-  for (const cluster of clusters.values()) {
-    const list = clusterRetired(cluster), position = positions.get('retired:' + cluster.id);
-    if (!list.length || !position) continue;
-    let chip = retiredChips.get(cluster.id);
-    if (!chip) {
-      chip = svg('g', {class: 'retired-chip', role: 'button', tabindex: 0});
-      chip.append(svg('rect', {x: -48, y: -11, width: 96, height: 22, rx: 11}), svg('text', {y: 4, 'text-anchor': 'middle'}));
-      const open = () => showContext({retired: cluster.id});
-      chip.addEventListener('click', open);
-      chip.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
-      });
-      retiredChips.set(cluster.id, chip);
-    }
-    chip.children[1].textContent = `${list.length} retired worker${list.length === 1 ? '' : 's'}`;
-    chip.setAttribute('aria-label', `${list.length} retired worker${list.length === 1 ? '' : 's'}; list them`);
-    chip.setAttribute('transform', `translate(${chipX(cluster, position, 48)} ${position.y})`);
-    if (chip.parentNode !== cluster.grid) cluster.grid.append(chip);
-    chip.style.display = '';
-    chip.style.opacity = list.map(retiredPseudo).every(nodeDimmed) ? .25 : 1;
-  }
-}
-function nodeState(node) { return node.state === 'done' ? 'idle' : node.state; }
-function filtering() { return stateFilter !== null || searchQuery !== ''; }
-function nodeDimmed(node) {
-  return (stateFilter !== null && nodeState(node) !== stateFilter) || !nodeMatches(node, searchQuery);
-}
-function hoverText(node, now = Date.now() / 1000) {
-  const cut = text => { const flat = String(text).replace(/\s+/g, ' ').trim(); return flat.length > 80 ? `${flat.slice(0, 79)}…` : flat; };
-  const lines = [node.title || node.id];
-  if (node.doing) lines.push(`Doing: ${cut(node.doing)}`);
-  if (node.last_said) lines.push(`Said: ${cut(node.last_said)}`);
-  if (node.you_at != null || node.it_at != null) {
-    const ago = epoch => epoch == null ? '—' : age(epoch, now);
-    lines.push(`You: ${ago(node.you_at)} · It: ${ago(node.it_at)}`);
-  }
-  const place = [node.repository || node.repo, node.branch].filter(Boolean).join(' · ');
-  if (place) lines.push(place);
-  return lines.join('\n');
-}
-function stateLine(node, now = Date.now() / 1000) {
-  if (node.stalled) return 'stalled';
-  if (node.state === 'attention') return 'needs you';
-  const since = node.it_at == null ? '' : ` ${age(node.it_at, now)}`;
-  if (node.state === 'working') return `working${node.it_at == null ? '' : ` · pulsing${since}`}`;
-  const touched = lastTouched(node);
-  return `${node.state === 'done' ? 'done' : 'idle'}${touched === null ? '' : ` ${age(touched, now)}`}`;
-}
 function setSearchQuery(value) {
   searchQuery = String(value || '').trim();
   render();
-  renderStatus();
 }
 $('rail-close').addEventListener('click', closeRail);
 $('rail-backdrop').addEventListener('click', closeRail);
@@ -801,128 +289,6 @@ document.addEventListener('keydown', event => {
     closeRail();
   }
 });
-function setStateFilter(state) {
-  stateFilter = stateFilter === state ? null : state;
-  renderStatus();
-  for (const [id, view] of nodeViews) if (nodes.has(id)) paintNode(nodes.get(id), view);
-  for (const [id, view] of miniViews) if (nodes.has(id)) paintNode(nodes.get(id), view);
-  dimClusters();
-  paintFoldChips();
-  paintRetiredChips();
-}
-function dimClusters() {
-  for (const cluster of clusters.values()) {
-    const lit = clusterItems(cluster).some(node => !nodeDimmed(node)) ||
-      clusterRetired(cluster).some(worker => !nodeDimmed(retiredPseudo(worker)));
-    const dim = filtering() && !lit;
-    const opacity = dim ? .25 : 1;
-    cluster.background.style.opacity = opacity;
-    cluster.content.style.opacity = opacity;
-  }
-}
-// Built once so keyboard focus and clicks on the count buttons survive each poll.
-const STATUS_BUTTONS = [['working', 'working'], ['attention', 'need you'], ['idle', 'idle']];
-let statusView = null;
-function buildStatus() {
-  const part = () => document.createElement('span');
-  const view = {count: part(), buttons: {}, updated: part(), match: part()};
-  const children = [view.count];
-  for (const [state] of STATUS_BUTTONS) {
-    const button = document.createElement('button');
-    button.type = 'button'; button.dataset.state = state;
-    button.addEventListener('click', () => setStateFilter(state));
-    view.buttons[state] = button;
-    const gap = part(); gap.textContent = ' · ';
-    children.push(gap, button);
-  }
-  children.push(view.updated, view.match);
-  $('status').replaceChildren(...children);
-  return view;
-}
-function setStatusMessage(message) {
-  $('status').textContent = message;
-  statusView = null;
-}
-function renderStatus() {
-  if (snapshot.generated_at == null) { setStatusMessage('Waiting for the first snapshot…'); return; }
-  const tally = {working: 0, attention: 0, idle: 0};
-  for (const node of snapshot.nodes) tally[nodeState(node)] = (tally[nodeState(node)] || 0) + 1;
-  statusView = statusView || buildStatus();
-  statusView.count.textContent = `${snapshot.nodes.length} sessions`;
-  for (const [state, word] of STATUS_BUTTONS) {
-    const button = statusView.buttons[state];
-    button.textContent = `${tally[state]} ${word}`;
-    button.setAttribute('aria-pressed', String(stateFilter === state));
-  }
-  statusView.updated.textContent = ` · updated ${age(snapshot.generated_at)} ago`;
-  statusView.match.textContent = searchQuery
-    ? ` · ${snapshot.nodes.filter(node => nodeMatches(node, searchQuery)).length} match` : '';
-}
-function paintNode(node, view) {
-  view.group.style.opacity = nodeDimmed(node) ? .25 : 1;
-  view.hatch.style.display = node.stalled ? '' : 'none';
-  view.group.setAttribute('aria-pressed', String(selectedId === node.id));
-  const edgeCount = snapshot.edges.filter(edge => edge.kind !== 'subagent' &&
-    (edge.src === node.id || edge.dst === node.id)).length;
-  view.badge.textContent = edgeCount > 9 ? '9+' : String(edgeCount);
-  view.badge.style.display = !edgeCount || selectedId === node.id || hoveredId === node.id ? 'none' : '';
-  const title = node.title || node.id;
-  view.group.setAttribute('aria-label', `${node.title || node.id}, ${node.state}, ${node.kind}`);
-  view.title.textContent = hoverText(node);
-  let split = title.lastIndexOf(' ', 11);
-  if (split < 1) split = title.slice(0, 22).indexOf(' ');
-  const lines = title.length > 11 && split > 0
-    ? [title.slice(0, split), title.slice(split + 1).trimStart()] : [title];
-  view.label.replaceChildren(...lines.map((line, index) => {
-    const span = svg('tspan', {x: 0, dy: index ? 12 : 0});
-    span.textContent = line.length > 11 ? `${line.slice(0, 10)}…` : line;
-    return span;
-  }));
-  const color = colors[node.state] || colors.idle;
-  const hours = (secondsSince(node.it_at) || 0) / 3600;
-  const centerOpacity = 1 - .85 * Math.min(1, Math.max(0, (hours - 1) / 47));
-  view.center.setAttribute('stop-color', color);
-  view.center.setAttribute('stop-opacity', centerOpacity);
-  view.rim.setAttribute('stop-color', color);
-  view.body.setAttribute('class', node.state === 'attention' ? 'attention' : '');
-  view.pulse.style.display = node.state === 'working' ? '' : 'none';
-  view.pulse.setAttribute('stroke', color);
-  const youHours = (secondsSince(node.you_at) || 0) / 3600;
-  const circumference = 2 * Math.PI * view.radius;
-  view.ring.setAttribute('stroke', youHours > 24 && !node.never_addressed ? '#9aa0b4' : '#ffffff');
-  let dash = `${circumference * Math.min(1, youHours / 24)} ${circumference}`;
-  if (youHours > 24) dash = 'none';
-  if (youHours > 7 * 24) dash = '3 3';
-  if (node.never_addressed) dash = '2 3';
-  view.ring.setAttribute('stroke-dasharray', dash);
-}
-function endpoint(id) {
-  if (!nodes.has(id) || isFolded(nodes.get(id))) return null;
-  const position = positions.get(id);
-  if (!position || expanded.has(position.cluster)) return null;
-  const cluster = clusters.get(position.cluster);
-  return {x: cluster.x + position.x, y: cluster.y + position.y};
-}
-function drawEdges() {
-  const fragment = document.createDocumentFragment();
-  for (const edge of snapshot.edges) {
-    if (edge.kind !== 'subagent' && ![selectedId, hoveredId].some(id =>
-      id !== null && (edge.src === id || edge.dst === id))) continue;
-    const src = endpoint(edge.src), dst = endpoint(edge.dst);
-    if (!src || !dst) continue;
-    const minutes = (secondsSince(edge.newest) ?? 3600) / 60;
-    const opacity = 1 - .75 * Math.min(1, Math.max(0, (minutes - 10) / 50));
-    const line = svg('line', {class: edge.kind === 'subagent' ? 'parent-link' : 'edge', x1: src.x, y1: src.y, x2: dst.x, y2: dst.y, stroke: edge.kind === 'subagent' ? '#9aa0b4' : '#7a9acb', 'stroke-width': edge.kind === 'subagent' ? 1 : 1.5, 'stroke-opacity': opacity});
-    if (edge.kind === 'dispatch') line.setAttribute('stroke-dasharray', '6 4');
-    fragment.append(line);
-  }
-  $('edges').replaceChildren(fragment);
-}
-function paintFocus() {
-  for (const [id, view] of [...nodeViews, ...miniViews])
-    if (nodes.has(id)) paintNode(nodes.get(id), view);
-  drawEdges();
-}
 let railOpen = false;
 function viewportWidth() { return typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1200; }
 function applyRail() {
@@ -944,107 +310,117 @@ function applyRail() {
     if (next?.focus) next.focus();
   }
 }
-let revealTarget = null, railWasOpen = false, railReturnFocus = null;
-function noteRailToggle(target) { if (viewportWidth() >= 1000) revealTarget = target; }
-function revealSelection() {
-  const target = revealTarget; revealTarget = null;
-  const element = target?.node ? nodeViews.get(target.node)?.group : target?.cluster ? clusters.get(target.cluster)?.group : null;
-  if (element?.scrollIntoView) element.scrollIntoView({block: 'nearest', inline: 'nearest'});
-}
-function onMapResize() { render(); revealSelection(); }
-let resizeFrame = false;
-function scheduleMapResize() {
-  if (resizeFrame) return;
-  resizeFrame = true;
-  requestAnimationFrame(() => { resizeFrame = false; onMapResize(); });
-}
-function openRail() { railOpen = true; applyRail(); }
+let railWasOpen = false, railReturnFocus = null;
 function closeRail() {
-  if (railOpen) noteRailToggle(selectedId ? {node: selectedId} : selectedCluster ? {cluster: selectedCluster} : null);
-  railOpen = false; selectedId = null; selectedCluster = null; selectedContext = null;
-  render(); paintFocus(); renderRail();
+  railOpen = false; selectedId = null; selectedContext = null;
+  render();
+}
+const STATUS_RANK = {'Needs you': 0, Stalled: 1, Working: 2, Done: 3, Idle: 4};
+function rowStatus(node) {
+  return node.state === 'attention' ? 'Needs you' : node.stalled ? 'Stalled'
+    : node.state === 'working' ? 'Working' : node.state === 'done' ? 'Done' : 'Idle';
+}
+function startOfToday(now) { return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000; }
+function isShown(node, now) {
+  const status = rowStatus(node);
+  if (status !== 'Done') return status !== 'Idle';
+  const start = startOfToday(now), touched = lastTouched(node);
+  return touched != null && touched >= start && (node.done_at == null || node.done_at >= start);
+}
+function sessionNodes() { return snapshot.nodes.filter(node => node.kind !== 'subagent'); }
+function sessionRows(now = new Date()) {
+  return sessionNodes()
+    .filter(node => nodeMatches(node, searchQuery) && (showIdle || searchQuery || isShown(node, now)))
+    .sort((a, b) => STATUS_RANK[rowStatus(a)] - STATUS_RANK[rowStatus(b)] ||
+      (lastTouched(b) ?? -Infinity) - (lastTouched(a) ?? -Infinity));
+}
+function safeUrl(url) { return typeof url === 'string' && url.startsWith('https://') ? url : null; }
+function link(text, url) {
+  const element = html('a', text), href = safeUrl(url);
+  if (href) { element.setAttribute('href', href); element.setAttribute('target', '_blank'); element.setAttribute('rel', 'noopener'); }
+  return element;
+}
+function prCell(node) {
+  const pr = node.ladder?.pr;
+  if (!pr) return {text: '', url: null};
+  return {text: `#${pr.number} · ${pr.state === 'MERGED' ? 'merged' : pr.checks}`, url: pr.url};
+}
+function rowData(node) {
+  const touched = lastTouched(node), ticket = node.ticket;
+  return {id: node.id, title: node.title || node.id, subagents: node.subagents_shown || 0,
+    ticket: ticket ? {text: ticket.name || ticket.url, url: ticket.url} : null,
+    initiative: ticket?.initiative || '', status: rowStatus(node), pr: prCell(node),
+    machine: node.host === 'local' ? 'This Mac' : node.host,
+    ago: touched == null ? '—' : `${age(touched)} ago`};
+}
+function sessionRow(row) {
+  const tr = html('tr', undefined, row.id === selectedId ? 'row selected' : 'row');
+  tr.addEventListener('click', () => selectNode(row.id));
+  const name = html('td'), pick = html('button', row.title, 'link');
+  name.append(pick);
+  if (row.subagents) name.append(html('span', ` +${row.subagents} subagents`, 'muted'));
+  const ticket = html('td');
+  ticket.append(row.ticket ? link(row.ticket.text, row.ticket.url) : html('span', 'No ticket', 'amber'));
+  const status = html('td', row.status, 'status-' + row.status.toLowerCase().replace(' ', '-'));
+  const pr = html('td'); if (row.pr.text) pr.append(link(row.pr.text, row.pr.url));
+  tr.append(name, ticket, html('td', row.initiative), status, pr, html('td', row.machine), html('td', row.ago));
+  return tr;
+}
+function renderTable() {
+  const rows = sessionRows().map(rowData);
+  const hidden = sessionNodes().filter(node => !isShown(node, new Date())).length;
+  const signature = JSON.stringify([rows, selectedId, showIdle, hidden]);
+  if (signature === tableSignature) return;
+  tableSignature = signature;
+  $('sessions-body').replaceChildren(...rows.map(sessionRow));
+  $('sessions-empty').hidden = rows.length > 0;
+  $('idle-toggle').hidden = !hidden && !showIdle;
+  $('idle-toggle').textContent = showIdle ? 'Hide idle' : `Show ${hidden} idle`;
+}
+function renderHeader() {
+  if (snapshot.generated_at == null) { setStatusMessage('Waiting for the first snapshot…'); return; }
+  const all = sessionNodes(), now = new Date(), count = status => all.filter(node => rowStatus(node) === status).length;
+  const hidden = all.filter(node => !isShown(node, now)).length;
+  $('status').textContent = `${count('Working') + count('Stalled')} working · ${(snapshot.decisions || []).length} need you · ${hidden} idle${showIdle ? '' : ' (hidden)'}`;
+}
+function stateLine(node, now = Date.now() / 1000) {
+  if (node.stalled) return 'stalled';
+  if (node.state === 'attention') return 'needs you';
+  const since = node.it_at == null ? '' : ` ${age(node.it_at, now)}`;
+  if (node.state === 'working') return `working${node.it_at == null ? '' : ` · pulsing${since}`}`;
+  const touched = lastTouched(node);
+  return `${node.state === 'done' ? 'done' : 'idle'}${touched === null ? '' : ` ${age(touched, now)}`}`;
+}
+function setStatusMessage(message) { $('status').textContent = message; }
+function hostLine(name) {
+  const host = snapshot.hosts.find(item => item.name === name);
+  if (!host) return '';
+  const memory = host.memory || {};
+  return `${memory.free_pct == null ? '—' : memory.free_pct.toFixed(1) + '%'} free · swap ${memory.swap_gb == null ? '—' : memory.swap_gb.toFixed(1) + ' GB'} · ${host.workers ?? '—'}/${host.cap ?? '—'} workers/cap${host.reachable === false ? ' · unreachable' : ''}`;
+}
+function renderHelp() {
+  $('help-hosts').replaceChildren(...snapshot.hosts.map(host =>
+    html('p', `${host.label || (host.name === 'local' ? 'This Mac' : host.name)}: ${hostLine(host.name)}`)));
 }
 function render() {
   applyScale();
   applyRail();
   nodes = new Map(snapshot.nodes.map(node => [node.id, node]));
-  if (!nodes.has(hoveredId)) hoveredId = null;
-  for (const region of regions.values()) region.group.style.display = 'none';
-  const hostMap = new Map(snapshot.hosts.map(host => [host.name, host]));
-  for (const node of snapshot.nodes) if (!hostMap.has(node.host)) hostMap.set(node.host, {name: node.host});
-  // Establish snapshot order once; order-only polls must not move regions.
-  regionOrder = regionOrder.filter(name => hostMap.has(name));
-  for (const name of hostMap.keys()) if (!regionOrder.includes(name)) regionOrder.push(name);
-  const hosts = regionOrder.map(name => hostMap.get(name));
-  for (const info of Object.values(snapshot.clusters || {})) {
-    if (info.run && !hostMap.has(info.matrix_host)) {
-      const host = {name: info.matrix_host}; hosts.push(host); hostMap.set(host.name, host);
-    }
-  }
-  layoutFleet(hosts);
-  for (const host of hosts) {
-    const region = ensureRegion(host);
-    region.group.style.display = '';
-    region.label.textContent = host.label || host.name;
-    const memory = host.memory || {};
-    const known = memory.free_pct != null && host.workers != null && host.cap != null;
-    const status = !known ? '' : host.cap != null && host.workers > host.cap ? 'Over cap'
-      : memory.free_pct < 40 ? 'Tight' : 'OK';
-    region.metrics.textContent = `${status ? status + ' · ' : ''}${memory.free_pct == null ? '—' : memory.free_pct.toFixed(1) + '%'} free · swap ${memory.swap_gb == null ? '—' : memory.swap_gb.toFixed(1) + ' GB'} · ${host.workers ?? '—'}/${host.cap ?? '—'} workers/cap`;
-    region.metrics.setAttribute('fill', host.amber ? '#ffba71' : '#a0a8be');
-    region.background.setAttribute('stroke', host.amber ? '#bb8445' : 'none');
-    region.badge.style.display = host.reachable === false ? '' : 'none';
-  }
-  for (const cluster of clusters.values()) cluster.group.style.display = 'none';
-  for (const view of nodeViews.values()) view.group.style.display = 'none';
-  // Parents get slots before their subagents, regardless of snapshot ordering.
-  for (const node of [...snapshot.nodes].sort((a, b) => (a.kind === 'subagent') - (b.kind === 'subagent'))) {
-    const cluster = ensureCluster(node);
-    cluster.group.style.display = '';
-    if (!isFolded(node)) updateNode(node);
-  }
-  paintFoldChips();
-  paintRetiredChips();
-  miniViews = [];
-  for (const cluster of clusters.values()) {
-    const info = clusterInfo(cluster);
-    if (clusterItems(cluster).length || (info.run && info.matrix_host === cluster.host) || clusterRetired(cluster).length) {
-      cluster.group.style.display = ''; renderCluster(cluster);
-      miniViews.push(...(cluster.miniViews || []));
-    }
-  }
-  for (const [id, view] of miniViews) if (nodes.has(id)) paintNode(nodes.get(id), view);
-  dimClusters();
-  renderDecisions();
-  if ($('overlay').open && !$('broadcast-form').hidden) updateBroadcastCount();
-  drawEdges();
+  renderHeader();
+  renderNeeds();
+  renderTable();
+  renderHelp();
   renderRail();
 }
 function selectNode(id) {
   if (!nodes.has(id)) return;
-  if (!railOpen) noteRailToggle({node: id});
   selectedId = id; railOpen = true;
-  selectedCluster = null;
   selectedContext = null;
   assignmentChoices = '';
   $('action-error').hidden = true;
   $('action-status').textContent = '';
   $('rail').scrollTop = 0;
-  if (foldable(nodes.get(id))) render();
-  else { paintFocus(); renderRail(); }
-}
-function selectCluster(id) {
-  if (!clusters.has(id)) return;
-  if (!railOpen) noteRailToggle({cluster: id});
-  selectedCluster = id; railOpen = true;
-  selectedId = null;
-  selectedContext = null;
-  assignmentChoices = '';
-  $('action-error').hidden = true;
-  $('action-status').textContent = '';
-  $('rail').scrollTop = 0;
-  paintFocus();
-  renderRail();
+  render();
 }
 function openRunPlan(runId) {
   return runAction(async () => { await request('/api/open-plan', {run: runId}); });
@@ -1060,24 +436,6 @@ function renderRejectedStatus(visible) {
 function renderRail() {
   applyRail();
   $('decision-slot').replaceChildren();
-  const cluster = clusters.get(selectedCluster);
-  if (cluster) {
-    const info = clusterInfo(cluster), run = clusterRun(cluster);
-    $('empty').hidden = true;
-    renderRejectedStatus(false);
-    $('details').hidden = true;
-    $('node-rest').hidden = true;
-    $('context-rail').hidden = false;
-    $('context-title').textContent = info.full_name || info.name || cluster.name;
-    const details = $('context-details'); details.replaceChildren();
-    detailLine(details, 'Host', cluster.host);
-    if (run) details.append(button('Open run plan', () => openRunPlan(run.run)));
-    if (info.waiting || info.stalled)
-      details.append(html('p', `waiting on you: ${info.waiting || 0} · ${info.stalled || 0} stalled`, 'cluster-summary'));
-    renderFallback(details, info);
-    details.append(button('Send to all', () => openBroadcast(cluster.name)));
-    return;
-  }
   renderContext();
   const node = nodes.get(selectedId);
   $('empty').hidden = Boolean(node) || Boolean(selectedContext);
@@ -1112,7 +470,7 @@ function renderRail() {
   setText('you-age', node.never_addressed ? 'Never addressed' : node.you_at == null ? 'Unknown' : `${age(node.you_at)} ago`);
   setText('it-age', node.it_at == null ? 'Unknown' : `${age(node.it_at)} ago`);
   const hosting = node.hosting === 'orca' ? 'Orca' : node.hosting;
-  setText('host', hosting && hosting !== node.host ? `${node.host} · ${hosting}` : node.host);
+  setText('host', `${hosting && hosting !== node.host ? `${node.host} · ${hosting}` : node.host}\n${hostLine(node.host)}`.trim());
   setText('context', node.ctx_pct == null ? 'Unknown' : `${node.ctx_pct}%`);
   setText('cost', node.cost == null ? 'Unknown' : typeof node.cost === 'number' ? `$${node.cost.toFixed(2)}` : node.cost);
   const partners = new Map();
@@ -1157,8 +515,6 @@ function openOverlay(title, nodeId, prefill) {
   $('screen').hidden = true;
   $('send-form').hidden = true;
   $('confirm-close').hidden = true;
-  $('broadcast-form').hidden = true;
-  $('confirm-batch').hidden = true;
   $('overlay-error').hidden = true;
   $('cancel-overlay').textContent = 'Cancel';
   if (prefill !== undefined) $('send-text').value = prefill;
@@ -1173,11 +529,11 @@ async function runAction(work) {
   actionBusy = true;
   $('action-error').hidden = true;
   $('overlay-error').hidden = true;
-  document.querySelectorAll('#actions button, #confirm-close, #send-submit, #confirm-batch, #broadcast-form button').forEach(button => button.disabled = true);
+  document.querySelectorAll('#actions button, #confirm-close, #send-submit').forEach(button => button.disabled = true);
   try { await work(); } catch (error) { showError(error, $('overlay').open); }
   finally {
     actionBusy = false;
-    document.querySelectorAll('#actions button, #confirm-close, #send-submit, #confirm-batch, #broadcast-form button').forEach(button => button.disabled = false);
+    document.querySelectorAll('#actions button, #confirm-close, #send-submit').forEach(button => button.disabled = false);
   }
 }
 $('actions').addEventListener('click', event => {
@@ -1264,46 +620,28 @@ function button(text, action, className = '') {
   const element = html('button', text, className); element.type = 'button';
   element.addEventListener('click', action); return element;
 }
-function miniNode(id) {
-  const node = nodes.get(id);
-  if (!node) return html('span', 'Session unavailable', 'muted');
-  const wrapper = html('span', undefined, 'live-node');
-  const drawing = svg('svg', {width: 46, height: 44, viewBox: '-25 -25 50 50'});
-  const view = makeNode(node, false); paintNode(node, view); view.label.style.display = 'none';
-  drawing.append(view.group); wrapper.append(drawing, html('span', node.host));
-  miniViews.push([id, view]); return wrapper;
-}
 function showContext(context, nodeId = null) {
-  if (!railOpen && nodeId) noteRailToggle({node: nodeId});
-  railOpen = true; selectedCluster = null; selectedContext = context; selectedId = nodeId; assignmentChoices = '';
-  $('rail').scrollTop = 0; renderRail();
-  paintFocus();
+  railOpen = true; selectedContext = context; selectedId = nodeId; assignmentChoices = '';
+  $('rail').scrollTop = 0; render();
 }
-function openRun(runId, context = {run: runId}) {
-  const run = snapshot.runs?.[runId]; if (!run) return;
-  const info = snapshot.clusters?.[run.title]; if (!info) return;
-  const id = JSON.stringify([info.matrix_host, run.title]);
-  railOpen = true; selectedCluster = null;
-  expanded.add(id); selectedContext = context; selectedId = run.chief_node;
-  render(); clusters.get(id)?.group.scrollIntoView({block: 'nearest', inline: 'nearest'});
-  $('rail').scrollTop = 0;
+function decisionAsk(item) {
+  return nodes.get(snapshot.runs?.[item.run]?.chief_node)?.title || item.title;
 }
-function renderDecisions() {
-  const signature = JSON.stringify(snapshot.decisions || []);
-  if (decisionSignature === signature) return;
-  decisionSignature = signature;
-  const strip = $('decisions'), open = snapshot.decisions || [];
-  strip.className = open.length ? '' : 'empty';
-  strip.replaceChildren(open.length ? html('strong', `Needs you · ${open.length}`, 'needs-you') : html('span', 'Nothing needs you', 'muted'));
-  for (const item of open) {
-    const chip = button('', () => showDecision(item), 'decision-chip attention');
-    chip.append(html('i', undefined, 'attention-dot'), html('span', item.title, 'decision-title'), html('span', item.text, 'decision-text'),
-      html('span', `Class ${item.class} · ${item.id} · apply-by ${item.applyAt || '—'}`, 'decision-meta'));
-    strip.append(chip);
-  }
+function renderNeeds() {
+  const open = snapshot.decisions || [];
+  $('needs').hidden = !open.length;
+  const signature = JSON.stringify(open.map(item => [item, decisionAsk(item)]));
+  if (needsSignature === signature) return;
+  needsSignature = signature;
+  $('needs').replaceChildren(html('h2', `Needs you · ${open.length}`), ...open.map(item => {
+    const row = html('div', undefined, 'need-row');
+    row.append(html('strong', decisionAsk(item)), html('span', item.text), button('Open', () => showDecision(item)));
+    return row;
+  }));
 }
 function showDecision(item) {
-  openRun(item.run, {run: item.run, decision: item.id});
+  const run = snapshot.runs?.[item.run];
+  if (run) showContext({run: item.run, decision: item.id}, run.chief_node);
 }
 function decisionCard(item, run) {
   const card = html('div', undefined, 'decision-card');
@@ -1312,174 +650,11 @@ function decisionCard(item, run) {
   detailLine(card, 'Apply-by', item.applyAt);
   const chief = run.chief_node;
   if (chief && nodes.has(chief)) {
-    card.append(miniNode(chief));
     card.append(button('Reply to Chief', () => runAction(async () => openSend(chief, `Decision ${item.id}: `))));
   }
   card.append(button('Open run plan', () => openRunPlan(run.run)));
   card.append(html('p', 'Clears when the Chief records it', 'muted'));
   return card;
-}
-function stepper(row) {
-  const line = html('div', undefined, 'stepper'); line.append(html('span', row.name));
-  line.title = `${row.name}: ${stageLabels[stages.indexOf(row.stage)]}`;
-  line.setAttribute('aria-label', line.title);
-  stages.forEach((stage, index) => {
-    const dot = html('i', undefined, `${row.stepper[index] ? 'reached' : ''} ${row.stage === stage ? 'current' : ''}`);
-    dot.title = stageLabels[index]; line.append(dot);
-  });
-  return line;
-}
-function paintStatusLine(line, now = Date.now() / 1000) {
-  line.textContent = `status updated ${age(line.statusAt, now)}${line.planChanged ? ' · plan changed since' : ''}`;
-  line.className = line.planChanged ? 'cluster-status amber' : 'cluster-status';
-}
-function paintStatusAges() {
-  const now = Date.now() / 1000;
-  for (const cluster of clusters.values()) if (cluster.statusLine) paintStatusLine(cluster.statusLine, now);
-}
-function renderCluster(cluster) {
-  const panel = cluster.panel, info = clusterInfo(cluster), run = clusterRun(cluster);
-  const open = expanded.has(cluster.id), elsewhere = run && info.matrix_host !== cluster.host;
-  const signature = JSON.stringify([info, run, open, clusterItems(cluster).map(node => [node.id, node.title, node.stage, node.ladder, node.never_prompted, node.terminal, node.tmux, node.kitty_window])]);
-  if (cluster.renderSignature === signature) return;
-  cluster.renderSignature = signature;
-  const priorViews = miniViews; miniViews = [];
-  panel.replaceChildren();
-  const heading = html('div', undefined, 'cluster-heading');
-  const toggle = button(open ? '▾' : '▸', () => {
-    if (elsewhere) { openRun(run.run); return; }
-    if (expanded.has(cluster.id)) expanded.delete(cluster.id); else expanded.add(cluster.id);
-    render();
-  }, 'cluster-toggle');
-  toggle.setAttribute('aria-label', `${open ? 'Collapse' : 'Expand'} ${info.short_name || cluster.name}`);
-  toggle.setAttribute('aria-expanded', String(open));
-  const name = html('span', info.short_name || cluster.name, 'cluster-name');
-  name.setAttribute('title', info.full_name || info.name || cluster.name);
-  name.setAttribute('role', 'button');
-  name.setAttribute('tabindex', '0');
-  name.addEventListener('click', () => selectCluster(cluster.id));
-  name.addEventListener('keydown', event => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault(); selectCluster(cluster.id);
-    }
-  });
-  heading.append(toggle, name);
-  panel.append(heading);
-  if (info.waiting || info.stalled)
-    panel.append(html('p', `waiting on you: ${info.waiting || 0} · ${info.stalled || 0} stalled`, 'cluster-summary'));
-  renderFallback(panel, info);
-  if (info.status_rejected) panel.append(html('p', `status rejected: ${info.status_rejected}`, 'status-rejected'));
-  if (run) {
-    const now = html('p', undefined, 'cluster-now'), {full, shown} = shortIds(run.now ?? '');
-    now.textContent = shown;
-    if (shown !== full) now.setAttribute('title', full);
-    panel.append(now);
-    cluster.statusLine = null;
-    if (run.status_at != null) {
-      const line = html('p', undefined, 'cluster-status');
-      line.statusAt = run.status_at; line.planChanged = run.plan_changed === true;
-      paintStatusLine(line);
-      cluster.statusLine = line;
-      panel.append(line);
-    }
-    if (!open || elsewhere) {
-      for (const row of run.rows) {
-        const line = html('div', undefined, 'slice-row'), cell = row.cells.implementing;
-        const name = html('span', row.name); name.title = row.name;
-        line.append(name, html('span', `verified ${cell.verified_units} of ${cell.total_units} units`), segmentBar(run, row));
-        panel.append(line);
-      }
-    }
-    if (elsewhere) panel.append(button(`matrix on ${info.matrix_host}`, () => openRun(run.run), 'link'));
-    else if (open) {
-      const chief = html('div', 'Chief: '); chief.append(miniNode(run.chief_node)); panel.append(chief);
-      panel.append(matrixTable(run));
-      panel.append(html('p', `Proofs: ${run.proofs.map(proof => `${proof.id} ${proof.status}`).join(' · ') || '—'}`, 'matrix-proofs'));
-    }
-  } else {
-    if (open) panel.append(ladderTable(cluster));
-  }
-  cluster.miniViews = miniViews; miniViews = priorViews;
-}
-function gateContent(run, row, stage, gate) {
-  const fragment = document.createDocumentFragment();
-  const verdict = gate.verdict || gate.state || 'pending';
-  const control = button(`${verdict}${gate.at ? ' ' + gate.at.slice(5, 10) : ''}`, () => showContext({run: run.run, row: row.id, gate: stage}), `link ${verdict}`);
-  fragment.append(control);
-  if (gate.stale?.moved) fragment.append(button('evidence stale', () => showContext({run: run.run, row: row.id, gate: stage}), 'link stale'));
-  return fragment;
-}
-function segmentBar(run, row) {
-  const segments = html('div', undefined, 'segments');
-  for (const segment of row.cells.implementing.segments) {
-    const part = button(segment.id, () => showContext({run: run.run, package: segment.id}, segment.node));
-    part.style.flex = `${segment.size} 1 0`; part.style.background = packageColors[segment.state];
-    part.title = `${segment.id}: ${segment.state}, ${['', 'S', 'M', 'L'][segment.size]} (${segment.size} units)`;
-    part.setAttribute('aria-label', part.title); segments.append(part);
-  }
-  return segments;
-}
-function matrixTable(run) {
-  const table = html('table', undefined, 'matrix'); table.setAttribute('aria-label', `${run.title} gate matrix`);
-  const head = html('thead'), labels = html('tr');
-  for (const label of ['Slice', ...stageLabels, 'Live']) labels.append(html('th', label));
-  head.append(labels); table.append(head);
-  const body = html('tbody');
-  for (const row of run.rows) {
-    const tr = html('tr'), slice = html('th'); slice.append(stepper(row)); tr.append(slice);
-    for (const stage of stages) {
-      const cell = row.cells[stage], td = html('td');
-      if (stage === 'implementing') {
-        td.append(html('div', `${cell.verified_units}/${cell.total_units} verified units`));
-        td.append(segmentBar(run, row));
-      } else if (stage === 'review') {
-        for (const chip of cell.chips) {
-          const badge = html('div', undefined, 'chip'); badge.append(html('div', chip.id), gateContent(run, row, chip.id, chip)); td.append(badge);
-        }
-      } else td.append(gateContent(run, row, stage, cell));
-      tr.append(td);
-    }
-    const live = html('td');
-    for (const id of row.live) live.append(miniNode(id));
-    if (!row.live.length) live.textContent = 'No live workers';
-    tr.append(live); body.append(tr);
-  }
-  table.append(body); return table;
-}
-function isNeverPrompted(node) { return node.kind === 'claude' && node.never_prompted === true; }
-function ladderTable(cluster) {
-  const table = html('table'); table.setAttribute('aria-label', `${cluster.name} ladder`);
-  const head = html('thead'), labels = html('tr');
-  for (const label of ['Session', 'Asked', 'Working', 'PR', 'Merged']) labels.append(html('th', label));
-  head.append(labels); table.append(head);
-  const body = html('tbody'), items = clusterItems(cluster).filter(node => node.kind !== 'subagent');
-  for (const node of items) {
-    const tr = html('tr'), name = html('th'); name.append(button(node.title || node.id, () => selectNode(node.id), 'link')); tr.append(name);
-    if (node.stage) {
-      const td = html('td', `Hand-set stage: ${node.stage}`); td.colSpan = 4; tr.append(td);
-    } else if (!node.ladder) {
-      const td = html('td', isNeverPrompted(node) ? 'Asked · never prompted' : node.kind === 'terminal' ? 'Terminal only · no inferred ladder' : 'Ladder pending'); td.colSpan = 4; tr.append(td);
-    } else {
-      for (const rung of ['asked', 'working', 'pr', 'merged']) {
-        const td = html('td');
-        if (node.ladder.rung === rung) {
-          const pr = node.ladder.pr;
-          td.textContent = pr && ['pr', 'merged'].includes(rung) ? `${pr.number} ${pr.isDraft ? 'draft' : 'ready'}, ${pr.checks === 'pass' ? 'green' : pr.checks}` : rung === 'working' ? `${node.ladder.ahead} commits ahead` : 'Asked';
-          td.className = rung === 'merged' ? 'merged' : '';
-        } else td.textContent = '—';
-        tr.append(td);
-      }
-    }
-    body.append(tr);
-  }
-  const never = items.filter(isNeverPrompted);
-  if (cluster.name === 'Unsorted' && never.length) {
-    const tr = html('tr'), td = html('td'); td.colSpan = 5;
-    td.append(button(`never prompted, close all ${never.length}`, () => {
-      if (!actionBusy) prepareBatchClose(never);
-    }, 'danger')); tr.append(td); body.append(tr);
-  }
-  table.append(body); return table;
 }
 function detailLine(container, label, value) {
   const {full, shown} = shortIds(value == null || value === '' ? '—' : value);
@@ -1494,20 +669,8 @@ function renderFallback(container, info) {
     detailLine(container, 'Projection', fallback.note);
   }
 }
-function renderRetiredList(cluster, details) {
-  const list = cluster ? clusterRetired(cluster) : [];
-  $('context-title').textContent = `${list.length} retired worker${list.length === 1 ? '' : 's'}`;
-  for (const worker of list)
-    detailLine(details, worker.title || worker.dispatchId, `${worker.state} · retained ${worker.retainedFor == null ? '—' : age(Date.now() / 1000 - worker.retainedFor)}`);
-}
 function renderContext() {
   const node = nodes.get(selectedId);
-  if (selectedContext?.retired) {
-    $('context-rail').hidden = false;
-    const details = $('context-details'); details.replaceChildren();
-    renderRetiredList(clusters.get(selectedContext.retired), details);
-    return;
-  }
   const context = selectedContext || (node ? {cluster: node.cluster, run: node.run} : null);
   $('context-rail').hidden = !context; if (!context) return;
   const run = snapshot.runs?.[context.run];
@@ -1547,63 +710,6 @@ function renderContext() {
     detailLine(details, `Decision ${item.id} · ${item.class}`, `${item.text}\nPacket: ${item.packet || '—'}\nApply-by: ${item.applyAt || '—'}`);
   for (const note of run.notes || []) detailLine(details, 'Note', note);
 }
-function broadcastTargets() {
-  return snapshot.nodes.filter(node => node.cluster === broadcastCluster && (node.kind === 'claude' || ($('include-terminals').checked && node.kind === 'terminal')));
-}
-function updateBroadcastCount() {
-  const targets = broadcastTargets();
-  $('broadcast-count').textContent = `${targets.length} sessions on ${[...new Set(targets.map(node => node.host))].join(', ') || 'no hosts'}`;
-}
-function openBroadcast(name) {
-  broadcastCluster = name; openOverlay(`Send to all · ${name}`, null);
-  $('broadcast-form').hidden = false; $('broadcast-text').value = '';
-  $('include-terminals').checked = false; updateBroadcastCount();
-}
-$('include-terminals').addEventListener('change', updateBroadcastCount);
-$('broadcast-form').addEventListener('submit', event => {
-  event.preventDefault();
-  const cluster = broadcastCluster, text = $('broadcast-text').value, include_terminals = $('include-terminals').checked;
-  runAction(async () => {
-    const result = await request('/api/broadcast', {cluster, text, include_terminals});
-    $('broadcast-form').hidden = true; $('screen').hidden = false;
-    $('screen').textContent = JSON.stringify(result.results, null, 2); $('cancel-overlay').textContent = 'Done';
-  });
-});
-async function prepareBatchClose(targets) {
-  closeBatch = [];
-  openOverlay(`Close all ${targets.length} never-prompted sessions?`, null);
-  const version = overlayVersion;
-  $('overlay-text').textContent = 'Loading every close destination…';
-  const descriptions = await Promise.all(targets.map(async node => {
-    // Each destination gets its own server-bound confirmation.
-    const destinations = [['terminal', node.terminal], ['tmux session', node.tmux], ['kitty window', node.kitty_window]]
-      .filter(([, target]) => target != null && target !== '').map(([kind, target]) => `${kind}: ${target}`).join(' · ');
-    const target = {id: node.id, label: `${node.title || node.id} · ${node.host} · ${destinations || 'destination unknown'}`};
-    try {
-      const result = await request(`/api/confirm?node=${encodeURIComponent(node.id)}`);
-      if (typeof result.text !== 'string' || !result.text.trim() || !result.token || !destinations) throw new Error('Missing destination description');
-      return {...target, description: result.text, token: result.token};
-    } catch (error) { return {...target, error: `Confirmation unavailable: ${error.message}`}; }
-  }));
-  if (!$('overlay').open || overlayVersion !== version) return;
-  closeBatch = descriptions;
-  $('overlay-text').textContent = descriptions.map(node => `${node.label}\n${node.description || node.error}`).join('\n\n');
-  const ready = closeBatch.length > 0 && closeBatch.every(node => node.description);
-  $('confirm-batch').hidden = !ready;
-  if (!ready) $('overlay-text').textContent += '\n\nNo sessions will close until every destination is available. Cancel and retry.';
-}
-$('confirm-batch').addEventListener('click', () => {
-  const batch = [...closeBatch];
-  if (!batch.length || !batch.every(node => node.description)) return;
-  runAction(async () => {
-    $('confirm-batch').hidden = true; $('screen').hidden = false; $('screen').textContent = '';
-    for (const node of batch) {
-      try { await request('/api/action', {node: node.id, action: 'close', token: node.token}); $('screen').textContent += `${node.label}: closed\n`; }
-      catch (error) { $('screen').textContent += `${node.label}: ${error.message}\n`; }
-    }
-    $('cancel-overlay').textContent = 'Done'; await refresh();
-  });
-});
 $('promote-form').addEventListener('submit', event => {
   event.preventDefault();
   const editingStage = $('promote-form').dataset.mode === 'stage';
@@ -1628,8 +734,6 @@ async function refresh() {
     const nextSeconds = Number(snapshot.poll_seconds);
     if (Number.isFinite(nextSeconds) && nextSeconds > 0 && nextSeconds !== pollSeconds) { pollSeconds = nextSeconds; startPolling(); }
     render();
-    paintStatusAges();
-    renderStatus();
     $('status').style.color = '';
   } catch (error) {
     setStatusMessage(`Connection error: ${error.message}. Retrying…`);
@@ -1641,7 +745,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') refresh();
   else setStatusMessage('Paused while hidden');
 });
-new ResizeObserver(scheduleMapResize).observe($('map-scroll'));
+new ResizeObserver(() => render()).observe($('table-scroll'));
 startPolling();
 refresh();
 </script>

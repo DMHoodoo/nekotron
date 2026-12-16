@@ -75,7 +75,7 @@ class Ladder:
             raise ValueError('Negative commit count')
         prs = json.loads(self._run(self.gh, [
             'pr', 'list', '--head', branch, '--state', 'all', '--json',
-            'number,state,isDraft,statusCheckRollup', '--limit', '1'], worktree))
+            'number,state,isDraft,url,statusCheckRollup', '--limit', '1'], worktree))
         if not isinstance(prs, list):
             raise ValueError('Invalid pull request list')
         rung = 'working' if ahead else 'asked'
@@ -93,7 +93,7 @@ class Ladder:
                         or any(not isinstance(check, dict) for check in rollup)))):
                 raise ValueError('Invalid pull request fields')
             pr = {'number': number, 'state': state, 'isDraft': draft,
-                  'checks': _checks(rollup)}
+                  'url': record.get('url'), 'checks': _checks(rollup)}
             if state == 'OPEN':
                 rung = 'pr'
             elif state == 'MERGED':
