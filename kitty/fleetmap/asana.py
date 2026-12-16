@@ -8,6 +8,7 @@ import urllib.request
 
 ENV_PATH = Path.home() / '.config' / 'nekotron' / 'asana.env'
 INITIATIVE_FIELD = '1218105409667296'
+WORK_TYPE_FIELD = '1221597216125504'
 PROJECT = '1211444894509484'
 NEW_SECTION = '1211444894509485'
 SUPPORT_FIELD = '1211264792226770'
@@ -66,7 +67,7 @@ class AsanaClient:
             'https://app.asana.com/api/1.0/users/me?opt_fields=gid', token)['data']['gid'])
 
     def lookup(self, gid):
-        """Task name, initiative, Ticket Triage section and URL, or None on failure.
+        """Task name, initiative, work type, Ticket Triage section and URL, or None on failure.
 
         `member` is False when the task is not in Ticket Triage; `mine` is False when
         it is assigned to someone else or nobody, and None when the owner is unknown.
@@ -76,12 +77,13 @@ class AsanaClient:
         def load(token):
             data = self._get(f'https://app.asana.com/api/1.0/tasks/{gid}?opt_fields={FIELDS}',
                              token)['data']
-            field = next((f for f in data.get('custom_fields') or []
-                          if f.get('gid') == INITIATIVE_FIELD), None) or {}
+            def enum(gid):
+                field = next((f for f in data.get('custom_fields') or [] if f.get('gid') == gid), None) or {}
+                return (field.get('enum_value') or {}).get('name')
             membership = next((m for m in data.get('memberships') or []
                                if (m.get('project') or {}).get('gid') == PROJECT), None)
             return {'name': data['name'], 'url': data['permalink_url'],
-                    'initiative': (field.get('enum_value') or {}).get('name'),
+                    'initiative': enum(INITIATIVE_FIELD), 'work_type': enum(WORK_TYPE_FIELD),
                     'section': ((membership or {}).get('section') or {}).get('name'),
                     'completed': bool(data.get('completed')), 'member': membership is not None,
                     'mine': None if me is None else (data.get('assignee') or {}).get('gid') == me}

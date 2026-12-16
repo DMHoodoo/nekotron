@@ -10,14 +10,15 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'kitty'))
-from fleetmap.asana import AsanaClient, INITIATIVE_FIELD, NEW_SECTION, PROJECT, SUPPORT_FIELD
+from fleetmap.asana import AsanaClient, INITIATIVE_FIELD, NEW_SECTION, PROJECT, SUPPORT_FIELD, WORK_TYPE_FIELD
 
 TASK = {'data': {'name': 'Fleet map table', 'permalink_url': 'https://app.asana.com/0/1/9',
                  'completed': True, 'assignee': {'gid': 'ME'},
                  'memberships': [{'project': {'gid': '5'}, 'section': {'name': 'Elsewhere'}},
                                  {'project': {'gid': PROJECT}, 'section': {'name': 'Closed'}}],
                  'custom_fields': [{'gid': '1', 'enum_value': {'name': 'Other'}},
-                                   {'gid': INITIATIVE_FIELD, 'enum_value': {'name': 'Nekotron'}}]}}
+                                   {'gid': INITIATIVE_FIELD, 'enum_value': {'name': 'Nekotron'}},
+                                   {'gid': WORK_TYPE_FIELD, 'enum_value': {'name': 'Build'}}]}}
 
 
 def support_task(name, created, section_gid='2', flagged=False, assignee=None):
@@ -56,7 +57,7 @@ class AsanaClientTest(unittest.TestCase):
     def test_hit_returns_name_initiative_and_url_and_is_cached(self):
         opener = Opener()
         client = self.client(opener)
-        want = {'name': 'Fleet map table', 'url': 'https://app.asana.com/0/1/9', 'initiative': 'Nekotron',
+        want = {'name': 'Fleet map table', 'url': 'https://app.asana.com/0/1/9', 'initiative': 'Nekotron', 'work_type': 'Build',
                 'section': 'Closed', 'completed': True, 'member': True, 'mine': True}
         self.assertEqual(client.lookup('9'), want)
         self.now = 299

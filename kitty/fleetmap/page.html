@@ -90,6 +90,9 @@ input[type=checkbox] { width: auto; }
 #support td { font-size: calc(13px * var(--u)); }
 .amber { color: #ffba71; }
 .group-heading td { padding-top: 14px; font-weight: 650; }
+#worktype { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: calc(12px * var(--u)); }
+#worktype button { background: #1b1f2c; border: 1px solid #303548; border-radius: 6px; color: inherit; font: inherit; padding: 4px 8px; cursor: pointer; }
+#worktype button[aria-pressed=true] { border-color: #4f8ef7; color: #4f8ef7; }
 #help-hosts p { margin: 0; }
 </style>
 </head>
@@ -98,6 +101,7 @@ input[type=checkbox] { width: auto; }
 <main id="main">
   <div id="table-scroll">
     <section id="needs" aria-label="Needs you" hidden></section>
+    <div id="worktype" role="group" aria-label="Work type"></div>
     <table id="sessions" aria-label="Tickets">
       <thead><tr><th>Ticket</th><th>Section</th><th>Session</th><th>PR</th><th>Machine</th><th>Last activity</th></tr></thead>
       <tbody id="sessions-body"></tbody>
@@ -195,7 +199,7 @@ let timer = null, pollSeconds = 3, loading = false, actionBusy = false;
 let assignmentChoices = '';
 let selectedContext = null;
 let overlayVersion = 0;
-let searchQuery = '', showOlder = false, tableSignature = '', needsSignature = '';
+let searchQuery = '', workType = '', showOlder = false, tableSignature = '', needsSignature = '';
 
 function toggleLegend(open = $('legend').hidden) {
   $('legend').hidden = !open;
@@ -268,6 +272,7 @@ function setSearchQuery(value) {
 }
 $('rail-close').addEventListener('click', closeRail);
 $('rail-backdrop').addEventListener('click', closeRail);
+try { workType = localStorage['fleetmap.worktype'] || ''; } catch (_) {}
 $('older-toggle').addEventListener('click', () => { showOlder = !showOlder; render(); });
 $('search').addEventListener('input', event => setSearchQuery(event.target.value));
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -340,6 +345,22 @@ function ticketRows(now = new Date()) {
   const older = searchQuery ? [] : rows.filter(ticket => ticket.last < start);
   return {shown: showOlder || searchQuery ? rows : rows.filter(ticket => ticket.last >= start), older: older.length};
 }
+const WORK_TYPES = ['Build', 'Support', 'Maintain', 'Lead'];
+function bucketOf(ticket) { return WORK_TYPES.includes(ticket.work_type) ? ticket.work_type : 'Not set'; }
+function renderWorkTypes(rows) {
+  const counts = Object.fromEntries([...WORK_TYPES, 'Not set'].map(name => [name, rows.filter(r => bucketOf(r) === name).length]));
+  $('worktype').replaceChildren(...[...WORK_TYPES, ...(counts['Not set'] ? ['Not set'] : [])].map(name => {
+    const button = html('button', `${name} ${counts[name]}`);
+    button.setAttribute('type', 'button');
+    button.setAttribute('aria-pressed', String(workType === name));
+    button.addEventListener('click', () => {
+      workType = workType === name ? '' : name;
+      try { localStorage['fleetmap.worktype'] = workType; } catch (_) {}
+      render();
+    });
+    return button;
+  }));
+}
 function ticketlessNodes() {
   const ticketed = new Set((snapshot.tickets || []).flatMap(ticket => ticket.sessions.map(s => s.id)));
   return sessionNodes().filter(node => !ticketed.has(node.id) && nodeMatches(node, searchQuery));
@@ -381,10 +402,12 @@ function groupedRows(rows) {
   });
 }
 function renderTable() {
-  const {shown: rows, older} = ticketRows(), ticketless = ticketlessNodes(), loading = snapshot.tickets_loading || 0;
-  const signature = JSON.stringify([rows, older, showOlder, loading, ticketless.map(node => [node.id, node.title]), selectedId, snapshot.support]);
+  const {shown: all, older} = ticketRows(), ticketless = ticketlessNodes(), loading = snapshot.tickets_loading || 0;
+  const rows = workType ? all.filter(ticket => bucketOf(ticket) === workType) : all;
+  const signature = JSON.stringify([rows, all.map(bucketOf), workType, older, showOlder, loading, ticketless.map(node => [node.id, node.title]), selectedId, snapshot.support]);
   if (signature === tableSignature) return;
   tableSignature = signature;
+  renderWorkTypes(all);
   $('sessions-body').replaceChildren(...groupedRows(rows));
   $('sessions-empty').hidden = rows.length > 0 || loading > 0;
   $('tickets-loading').hidden = !loading;

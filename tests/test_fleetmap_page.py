@@ -110,6 +110,31 @@ console.log(JSON.stringify({col0: body().map(row => cell(row, 0)),
         self.assertEqual((output['ticketless'], output['summary']), (['idle'], 'Sessions without a ticket (1)'))
         self.assertEqual(output['status'], '4 tickets · 2 working · 0 need you · 1 without a ticket')
 
+    def test_work_type_bar_counts_shown_rows_filters_on_click_and_remembers_the_choice(self):
+        fixture = self.TABLE_FIXTURE + """
+const t = (name, work_type, last = now - 60) => ({name, gid: name, url: 'https://app.asana.com/0/1/' + name, initiative: 'X',
+  section: 'Doing', completed: false, host: 'local', last, work_type, sessions: [{id: 'a', title: 'A'}]});
+load([mk('a', 'working')]);
+snapshot.tickets = [t('b1', 'Build'), t('b2', 'Build'), t('s1', 'Support'), t('l1', 'Lead'), t('n1', null),
+  t('old', 'Maintain', now - 5 * 86400)];
+render();
+const bar = () => $('worktype').children.map(b => [text(b), b.attributes['aria-pressed']]);
+"""
+        output = run_page_js(fixture + """
+const initial = bar();
+$('worktype').children[0].click();
+const filtered = [bar()[0], body().map(row => cell(row, 0)), localStorage['fleetmap.worktype']];
+$('worktype').children[0].click();
+console.log(JSON.stringify({initial, filtered, cleared: body().map(row => cell(row, 0)), saved: localStorage['fleetmap.worktype']}));
+""")
+        self.assertEqual(output['initial'], [['Build 2', 'false'], ['Support 1', 'false'], ['Maintain 0', 'false'],
+                                             ['Lead 1', 'false'], ['Not set 1', 'false']])
+        self.assertEqual(output['filtered'], [['Build 2', 'true'], ['X (2)', 'b1', 'b2'], 'Build'])
+        self.assertEqual((output['cleared'], output['saved']), (['X (5)', 'b1', 'b2', 's1', 'l1', 'n1'], ''))
+        self.assertEqual(run_page_js(fixture + """
+console.log(JSON.stringify([bar()[1], body().map(row => cell(row, 0))]));
+""", storage="{'fleetmap.worktype': 'Support'}"), [['Support 1', 'true'], ['X (1)', 's1']])
+
     def test_closed_ticket_shows_until_local_midnight_of_its_last_activity(self):
         output = run_page_js(self.TABLE_FIXTURE + """
 const t = (name, extra) => Object.assign({name, url: 'https://app.asana.com/0/1/' + name, initiative: 'X',
