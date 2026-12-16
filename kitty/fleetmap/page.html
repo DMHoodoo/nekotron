@@ -76,23 +76,26 @@ input[type=checkbox] { width: auto; }
 #table-scroll { overflow: auto; padding: 14px 22px; }
 #needs { margin-bottom: 18px; }
 #needs h2 { font-size: calc(14px * var(--u)); margin-bottom: 6px; color: #f0803c; }
-.need-row { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid #5a3a22; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
+.need-row { display: grid; grid-template-columns: 74px minmax(120px, 220px) minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid #5a3a22; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
 #sessions { margin: 0; }
 #sessions th { font-size: calc(11px * var(--u)); text-transform: uppercase; letter-spacing: .06em; }
 #sessions td { font-size: calc(13px * var(--u)); vertical-align: middle; }
 #sessions tr.row { cursor: pointer; }
 #sessions tr.row:hover, #sessions tr.selected { background: #1b1f2c; }
-#sessions a, #support a { color: #acc8ff; }
-#support-heading { font-size: calc(14px * var(--u)); margin: 22px 0 0; }
-#no-ticket, #older-toggle { margin-top: 12px; }
+#sessions a { color: #acc8ff; }
+#no-ticket, #backlog-toggle { margin-top: 12px; }
 #tickets-loading { margin: 12px 0 0; }
-#support { margin-top: 8px; }
-#support td { font-size: calc(13px * var(--u)); }
+.row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.row-actions button, .row-actions select, .row-actions input, #sessions select { padding: 3px 8px; font-size: calc(12px * var(--u)); width: auto; }
+.tag { font-size: calc(11px * var(--u)); text-transform: uppercase; letter-spacing: .06em; color: #a0a8be; }
+.row-note.bad { color: #ffafb9; }
 .amber { color: #ffba71; }
 .group-heading td { padding-top: 14px; font-weight: 650; }
 #worktype { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: calc(12px * var(--u)); }
 #worktype button { background: #1b1f2c; border: 1px solid #303548; border-radius: 6px; color: inherit; font: inherit; padding: 4px 8px; cursor: pointer; }
 #worktype button[aria-pressed=true] { border-color: #4f8ef7; color: #4f8ef7; }
+#worktype button.amber { color: #ffba71; }
+#worktype button.amber[aria-pressed=true] { border-color: #ffba71; }
 #help-hosts p { margin: 0; }
 </style>
 </head>
@@ -103,19 +106,13 @@ input[type=checkbox] { width: auto; }
     <section id="needs" aria-label="Needs you" hidden></section>
     <div id="worktype" role="group" aria-label="Work type"></div>
     <table id="sessions" aria-label="Tickets">
-      <thead><tr><th>Ticket</th><th>Section</th><th>Session</th><th>PR</th><th>Machine</th><th>Last activity</th></tr></thead>
+      <thead><tr><th>Next</th><th>Ticket</th><th>Section</th><th>Session</th><th>PR</th><th>Last</th><th></th></tr></thead>
       <tbody id="sessions-body"></tbody>
     </table>
-    <p id="sessions-empty" class="muted" hidden>No tickets are in progress.</p>
+    <p id="sessions-empty" class="muted" hidden>No open tickets in this tab.</p>
     <p id="tickets-loading" class="muted" hidden></p>
-    <button id="older-toggle" type="button" class="link" hidden></button>
+    <button id="backlog-toggle" type="button" class="link" hidden></button>
     <details id="no-ticket" hidden><summary id="no-ticket-summary"></summary><ul id="no-ticket-list"></ul></details>
-    <h2 id="support-heading">Support requests</h2>
-    <p id="support-unavailable" class="muted">Support requests unavailable</p>
-    <table id="support" aria-label="Support requests" hidden>
-      <thead><tr><th>Ticket</th><th>Requester</th><th>Section</th><th>Assignee</th><th>Age</th></tr></thead>
-      <tbody id="support-body"></tbody>
-    </table>
   </div>
   <div id="rail-backdrop" hidden></div>
   <aside id="rail" aria-label="Session details" hidden>
@@ -174,7 +171,7 @@ input[type=checkbox] { width: auto; }
 </main>
 <footer id="legend" aria-label="Legend" hidden>
   <strong>Help</strong>
-  <p>One row per Ticket Triage task that a session worked on, grouped by initiative. A row for a closed ticket leaves the table at local midnight. Sessions with no ticket sit in the collapsed list.</p>
+  <p>One row per open ticket of yours in Ticket Triage, in tabs by Work type. The Next cell shows the one action that waits on you. A completed ticket leaves the table at local midnight. Sessions with no ticket sit in the collapsed list.</p>
   <div id="help-hosts"></div>
 </footer>
 <dialog id="overlay" aria-labelledby="overlay-title">
@@ -199,7 +196,9 @@ let timer = null, pollSeconds = 3, loading = false, actionBusy = false;
 let assignmentChoices = '';
 let selectedContext = null;
 let overlayVersion = 0;
-let searchQuery = '', workType = '', showOlder = false, tableSignature = '', needsSignature = '';
+let searchQuery = '', workType = '', showBacklog = false, tableSignature = '', needsSignature = '';
+const rowNotes = new Map(), drafts = new Map();
+let pendingTicket = null;
 
 function toggleLegend(open = $('legend').hidden) {
   $('legend').hidden = !open;
@@ -273,7 +272,7 @@ function setSearchQuery(value) {
 $('rail-close').addEventListener('click', closeRail);
 $('rail-backdrop').addEventListener('click', closeRail);
 try { workType = localStorage['fleetmap.worktype'] || ''; } catch (_) {}
-$('older-toggle').addEventListener('click', () => { showOlder = !showOlder; render(); });
+$('backlog-toggle').addEventListener('click', () => { showBacklog = !showBacklog; render(); });
 $('search').addEventListener('input', event => setSearchQuery(event.target.value));
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
 function trapRailFocus(event) {
@@ -328,37 +327,42 @@ function closeRail() {
   railOpen = false; selectedId = null; selectedContext = null;
   render();
 }
-const DONE_SECTIONS = ['Closed', 'Merged to Master'];
-function startOfToday(now) { return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000; }
-function isDone(ticket) { return ticket.completed || DONE_SECTIONS.includes(ticket.section); }
-function ticketShown(ticket, now) { return !isDone(ticket) || ticket.last >= startOfToday(now); }
+const WORK_TYPES = ['Build', 'Support', 'Maintain', 'Lead'];
+const WAITING = ['Reply', 'Close out', 'Stalled'];
+const KIND_ORDER = ['New', 'Pay', 'Handoff booking', 'Lead & data', 'Access', 'Other'];
+const SECTION_NAMES = ['Backlog', 'New', 'Blocked', 'Assigned', 'In Progress', 'Pending Review', 'Merged to Master', 'Closed'];
 function ticketMatches(ticket, query) {
   const needle = String(query || '').trim().toLowerCase();
   return !needle || [ticket.name, ticket.initiative, ticket.section, ...ticket.sessions.map(s => s.title)]
     .some(value => String(value ?? '').toLowerCase().includes(needle));
 }
 function sessionNodes() { return snapshot.nodes.filter(node => node.kind !== 'subagent'); }
-function ticketRows(now = new Date()) {
-  const rows = (snapshot.tickets || [])
-    .filter(ticket => ticketMatches(ticket, searchQuery) && (searchQuery || ticketShown(ticket, now)))
-    .sort((a, b) => b.last - a.last), start = startOfToday(now);
-  const older = searchQuery ? [] : rows.filter(ticket => ticket.last < start);
-  return {shown: showOlder || searchQuery ? rows : rows.filter(ticket => ticket.last >= start), older: older.length};
+function ticketRows() { return (snapshot.tickets || []).filter(ticket => ticketMatches(ticket, searchQuery)); }
+function tabStats(rows) {
+  const stats = {};
+  for (const name of [...WORK_TYPES, 'Not set', 'All']) {
+    const own = name === 'All' ? rows : rows.filter(row => row.tab === name);
+    stats[name] = {count: own.length, need: own.filter(row => WAITING.includes(row.next)).length,
+      fresh: name === 'Support' ? own.filter(row => row.kind === 'New').length : 0};
+  }
+  return stats;
 }
-const WORK_TYPES = ['Build', 'Support', 'Maintain', 'Lead'];
-function bucketOf(ticket) { return WORK_TYPES.includes(ticket.work_type) ? ticket.work_type : 'Not set'; }
+function tabLabel(name, stat) {
+  return [`${name} ${stat.count}`, stat.fresh ? `${stat.fresh} new` : '', stat.need ? `${stat.need} need you` : ''].filter(Boolean).join(' · ');
+}
 function renderWorkTypes(rows) {
-  const counts = Object.fromEntries([...WORK_TYPES, 'Not set'].map(name => [name, rows.filter(r => bucketOf(r) === name).length]));
-  $('worktype').replaceChildren(...[...WORK_TYPES, ...(counts['Not set'] ? ['Not set'] : [])].map(name => {
-    const button = html('button', `${name} ${counts[name]}`);
-    button.setAttribute('type', 'button');
-    button.setAttribute('aria-pressed', String(workType === name));
-    button.addEventListener('click', () => {
-      workType = workType === name ? '' : name;
+  const stats = tabStats(rows);
+  $('worktype').replaceChildren(...[...WORK_TYPES, 'All', ...(stats['Not set'].count ? ['Not set'] : [])].map(name => {
+    const stat = stats[name], value = name === 'All' ? '' : name;
+    const tab = html('button', tabLabel(name, stat), stat.need || stat.fresh ? 'amber' : '');
+    tab.setAttribute('type', 'button');
+    tab.setAttribute('aria-pressed', String(workType === value));
+    tab.addEventListener('click', () => {
+      workType = value;
       try { localStorage['fleetmap.worktype'] = workType; } catch (_) {}
       render();
     });
-    return button;
+    return tab;
   }));
 }
 function ticketlessNodes() {
@@ -375,45 +379,114 @@ function prCell(pr) {
   if (!pr) return {text: '', url: null};
   return {text: `#${pr.number} · ${pr.state === 'MERGED' ? 'merged' : pr.checks}`, url: pr.url};
 }
+function setNote(gid, text, bad = false) { rowNotes.set(gid, {text, bad}); render(); }
+async function ticketCall(ticket, body) {
+  try {
+    const result = await request('/api/ticket', Object.assign({gid: ticket.gid}, body));
+    const errors = result.errors || [];
+    setNote(ticket.gid, errors.length ? errors.join('; ') : 'Saved', errors.length > 0);
+    return result;
+  } catch (error) { setNote(ticket.gid, error.message || String(error), true); throw error; }
+}
+function rowButton(text, action, className) {
+  return button(text, event => { event?.stopPropagation?.(); action(); }, className);
+}
+function closeButton(ticket, label) {
+  return rowButton(label, () => runAction(async () => {
+    try {
+      const result = await request(`/api/confirm-ticket?gid=${encodeURIComponent(ticket.gid)}`);
+      openOverlay(`${label}: ${ticket.name || ticket.gid}?`, null);
+      pendingTicket = {gid: ticket.gid, tokens: result.tokens};
+      $('overlay-text').textContent = result.text;
+      $('confirm-close').hidden = false;
+      $('cancel-overlay').focus();
+    } catch (error) { setNote(ticket.gid, error.message || String(error), true); }
+  }), 'danger');
+}
+function sessionButtons(node, into) {
+  into.append(rowButton('Open', () => runAction(async () => { await request('/api/action', {node: node.id, action: 'jump'}); })));
+  into.append(rowButton('Send', () => runAction(async () => openSend(node.id))));
+}
+function rowActions(ticket) {
+  const cell = html('td'), box = html('div', undefined, 'row-actions'), node = nodes.get(ticket.sessions[0]?.id);
+  if (node) {
+    sessionButtons(node, box);
+    if (ticket.next === 'Stalled') box.append(rowButton('Peek', () => runAction(() => peekNode(node.id))));
+  }
+  if (ticket.next === 'Close out') box.append(closeButton(ticket, 'Close out'));
+  if (ticket.kind === 'New' && ticket.tab === 'Support') {
+    box.append(rowButton('Take', () => ticketCall(ticket, {op: 'take'}).catch(() => {})));
+    if (ticket.next !== 'Close out') box.append(closeButton(ticket, 'Close'));
+  }
+  if (!WORK_TYPES.includes(ticket.work_type)) {
+    const pick = html('select');
+    pick.setAttribute('aria-label', 'Work type');
+    pick.append(new Option('Work type…', ''), ...WORK_TYPES.map(name => new Option(name, name)));
+    pick.addEventListener('click', event => event?.stopPropagation?.());
+    pick.addEventListener('change', () => { if (pick.value) ticketCall(ticket, {op: 'worktype', value: pick.value}).catch(() => {}); });
+    box.append(pick);
+  }
+  const note = rowNotes.get(ticket.gid);
+  if (note) box.append(html('span', note.text, note.bad ? 'row-note bad' : 'row-note muted'));
+  cell.append(box);
+  return cell;
+}
 function ticketRow(ticket) {
-  const latest = ticket.sessions[0], tr = html('tr', undefined, latest.id === selectedId ? 'row selected' : 'row');
-  tr.addEventListener('click', () => selectNode(latest.id));
-  const name = html('td'), session = html('td'), pick = html('button', latest.title || latest.id, 'link'), pr = prCell(ticket.pr);
+  const latest = ticket.sessions[0], tr = html('tr', undefined, latest && latest.id === selectedId ? 'row selected' : 'row');
+  if (latest) tr.addEventListener('click', () => selectNode(latest.id));
+  const name = html('td'), session = html('td'), section = html('td'), pr = prCell(ticket.pr);
   name.append(link(ticket.name || ticket.gid, ticket.url));
-  session.append(pick);
-  if (ticket.sessions.length > 1) session.append(html('span', ` +${ticket.sessions.length - 1}`, 'muted'));
+  if (latest) {
+    const pick = html('button', latest.title || latest.id, 'link');
+    session.append(pick);
+    if (ticket.sessions.length > 1) session.append(html('span', ` +${ticket.sessions.length - 1}`, 'muted'));
+  }
+  if (ticket.section) {
+    const pick = html('select');
+    pick.setAttribute('aria-label', 'Section');
+    pick.append(...SECTION_NAMES.map(item => new Option(item, item)));
+    pick.value = ticket.section;
+    pick.addEventListener('click', event => event?.stopPropagation?.());
+    pick.addEventListener('change', () => ticketCall(ticket, {op: 'section', value: pick.value}).catch(() => {}));
+    section.append(pick);
+  }
   const prTd = html('td'); if (pr.text) prTd.append(link(pr.text, pr.url));
-  tr.append(name, html('td', ticket.section || ''), session, prTd,
-    html('td', ticket.host === 'local' ? 'This Mac' : ticket.host), html('td', `${age(ticket.last)} ago`));
+  tr.append(html('td', ticket.next || '', WAITING.includes(ticket.next) ? 'amber' : 'muted'), name, section, session, prTd,
+    html('td', ticket.last == null ? '' : `${age(ticket.last)} ago`), rowActions(ticket));
   return tr;
 }
 function groupedRows(rows) {
-  const groups = new Map();
-  for (const row of rows) {
-    const name = row.initiative || 'No initiative';
-    groups.set(name, [...(groups.get(name) || []), row]);
-  }
-  const names = [...groups.keys()].sort((a, b) => (a === 'No initiative') - (b === 'No initiative') || a.localeCompare(b));
+  const support = workType === 'Support', groups = new Map();
+  const key = row => support ? row.kind : row.initiative || 'No initiative';
+  for (const row of rows) groups.set(key(row), [...(groups.get(key(row)) || []), row]);
+  const names = [...groups.keys()].sort(support ? (a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b)
+    : (a, b) => (a === 'No initiative') - (b === 'No initiative') || a.localeCompare(b));
   return names.flatMap(name => {
     const heading = html('tr', undefined, 'group-heading'), cell = html('td', `${name} (${groups.get(name).length})`);
-    cell.setAttribute('colspan', '6');
+    cell.setAttribute('colspan', '7');
     heading.append(cell);
-    return [heading, ...groups.get(name).map(ticketRow)];
+    const own = groups.get(name);
+    if (support) own.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+    return [heading, ...own.map(ticketRow)];
   });
 }
 function renderTable() {
-  const {shown: all, older} = ticketRows(), ticketless = ticketlessNodes(), loading = snapshot.tickets_loading || 0;
-  const rows = workType ? all.filter(ticket => bucketOf(ticket) === workType) : all;
-  const signature = JSON.stringify([rows, all.map(bucketOf), workType, older, showOlder, loading, ticketless.map(node => [node.id, node.title]), selectedId, snapshot.support]);
+  const all = ticketRows(), ticketless = ticketlessNodes(), loading = snapshot.tickets_loading || 0;
+  const active = searchQuery ? all : all.filter(ticket => ticket.section !== 'Backlog');
+  const inTab = ticket => !workType || ticket.tab === workType;
+  const backlog = searchQuery ? [] : all.filter(ticket => ticket.section === 'Backlog' && inTab(ticket));
+  const rows = [...active.filter(inTab), ...(showBacklog ? backlog : [])];
+  const signature = JSON.stringify([rows, tabStats(active), workType, backlog.length, showBacklog, loading,
+    ticketless.map(node => [node.id, node.title]), selectedId, [...rowNotes], [...nodes.keys()]]);
   if (signature === tableSignature) return;
   tableSignature = signature;
-  renderWorkTypes(all);
+  renderWorkTypes(active);
   $('sessions-body').replaceChildren(...groupedRows(rows));
   $('sessions-empty').hidden = rows.length > 0 || loading > 0;
   $('tickets-loading').hidden = !loading;
-  $('tickets-loading').textContent = `Loading ${loading} tickets from Asana…`;
-  $('older-toggle').hidden = !older && !showOlder;
-  $('older-toggle').textContent = showOlder ? 'Hide older tickets' : `Show ${older} older tickets`;
+  $('tickets-loading').textContent = 'Loading tickets from Asana…';
+  $('backlog-toggle').hidden = !backlog.length && !showBacklog;
+  $('backlog-toggle').textContent = showBacklog ? 'Hide backlog tickets' : `${backlog.length} backlog tickets`;
   $('no-ticket').hidden = !ticketless.length;
   $('no-ticket-summary').textContent = `Sessions without a ticket (${ticketless.length})`;
   $('no-ticket-list').replaceChildren(...ticketless.map(node => {
@@ -422,26 +495,11 @@ function renderTable() {
     item.append(pick);
     return item;
   }));
-  renderSupport();
-}
-function renderSupport() {
-  const rows = snapshot.support;
-  $('support-unavailable').hidden = Array.isArray(rows);
-  $('support').hidden = !Array.isArray(rows);
-  if (!Array.isArray(rows)) return;
-  $('support-body').replaceChildren(...rows.map(row => {
-    const tr = html('tr'), ticket = html('td'), assignee = html('td');
-    ticket.append(link(row.name, row.url));
-    if (row.assignee) assignee.textContent = row.assignee; else assignee.append(html('span', 'Unassigned', 'amber'));
-    tr.append(ticket, html('td', row.requester || ''), html('td', row.section || ''), assignee,
-      html('td', age(Date.parse(row.created_at) / 1000)));
-    return tr;
-  }));
 }
 function renderHeader() {
   if (snapshot.generated_at == null) { setStatusMessage('Waiting for the first snapshot…'); return; }
   const all = sessionNodes(), working = all.filter(node => node.state === 'working' || node.state === 'attention').length;
-  $('status').textContent = `${ticketRows().shown.length} tickets · ${working} working · ${(snapshot.decisions || []).length} need you · ${ticketlessNodes().length} without a ticket`;
+  $('status').textContent = `${ticketRows().filter(ticket => !ticket.completed).length} tickets · ${working} working · ${needItems().length} need you · ${ticketlessNodes().length} without a ticket`;
 }
 function stateLine(node, now = Date.now() / 1000) {
   if (node.stalled) return 'stalled';
@@ -570,6 +628,7 @@ function openOverlay(title, nodeId, prefill) {
   overlayVersion++;
   dialogNodeId = nodeId;
   closeToken = null;
+  pendingTicket = null;
   $('overlay-title').textContent = title;
   $('overlay-text').textContent = '';
   $('screen').hidden = true;
@@ -583,6 +642,30 @@ function openOverlay(title, nodeId, prefill) {
 function openSend(id, prefill = '') {
   openOverlay(`Send to ${nodes.get(id)?.title || 'session'}`, id, prefill);
   $('send-form').hidden = false; $('send-text').focus();
+}
+async function peekNode(id) {
+  const node = nodes.get(id);
+  let reason = null, output = '', failure = null;
+  if (![node.terminal, node.tmux, node.kitty_window].some(value => value !== null && value !== undefined && value !== '')) {
+    reason = 'No terminal is bound to this session';
+  } else {
+    try {
+      const response = await request('/api/action', {node: id, action: 'peek'});
+      output = response.output;
+      if (response.reason === 'empty' || !output) reason = 'The terminal returned nothing';
+    } catch (error) {
+      if (error.reason === 'no_terminal') reason = 'No terminal is bound to this session';
+      else if (error.reason === 'host_unreachable') reason = `${node.host} is unreachable`;
+      else if (error.reason === 'empty') reason = 'The terminal returned nothing';
+      else { failure = error; reason = 'Peek failed'; }
+    }
+  }
+  openOverlay(`Peek · ${node.title || 'session'}`, id);
+  if (reason) {
+    $('overlay-text').textContent = reason;
+    if (failure) { $('overlay-error').textContent = failure.message || String(failure); $('overlay-error').hidden = false; }
+  } else { $('screen').textContent = output; $('screen').hidden = false; }
+  $('cancel-overlay').textContent = 'Done'; if (!reason) $('screen').focus();
 }
 async function runAction(work) {
   if (actionBusy) return;
@@ -610,28 +693,7 @@ $('actions').addEventListener('click', event => {
       $('confirm-close').hidden = false;
       $('cancel-overlay').focus();
     } else if (action === 'peek') {
-      const node = nodes.get(id);
-      let reason = null, output = '', failure = null;
-      if (![node.terminal, node.tmux, node.kitty_window].some(value => value !== null && value !== undefined && value !== '')) {
-        reason = 'No terminal is bound to this session';
-      } else {
-        try {
-          const response = await request('/api/action', {node: id, action});
-          output = response.output;
-          if (response.reason === 'empty' || !output) reason = 'The terminal returned nothing';
-        } catch (error) {
-          if (error.reason === 'no_terminal') reason = 'No terminal is bound to this session';
-          else if (error.reason === 'host_unreachable') reason = `${node.host} is unreachable`;
-          else if (error.reason === 'empty') reason = 'The terminal returned nothing';
-          else { failure = error; reason = 'Peek failed'; }
-        }
-      }
-      openOverlay(`Peek · ${node.title || 'session'}`, id);
-      if (reason) {
-        $('overlay-text').textContent = reason;
-        if (failure) { $('overlay-error').textContent = failure.message || String(failure); $('overlay-error').hidden = false; }
-      } else { $('screen').textContent = output; $('screen').hidden = false; }
-      $('cancel-overlay').textContent = 'Done'; if (!reason) $('screen').focus();
+      await peekNode(id);
     } else {
       await request('/api/action', {node: id, action});
       $('action-status').textContent = 'Jump requested.';
@@ -639,8 +701,13 @@ $('actions').addEventListener('click', event => {
   });
 });
 $('confirm-close').addEventListener('click', () => {
-  const id = dialogNodeId, token = closeToken;
+  const id = dialogNodeId, token = closeToken, pending = pendingTicket;
   runAction(async () => {
+    if (pending) {
+      try { await ticketCall({gid: pending.gid}, {op: 'close', tokens: pending.tokens}); }
+      finally { $('overlay').close(); }
+      return;
+    }
     await request('/api/action', {node: id, action: 'close', token});
     $('overlay').close(); $('action-status').textContent = 'Close requested.';
     await refresh();
@@ -687,17 +754,53 @@ function showContext(context, nodeId = null) {
 function decisionAsk(item) {
   return nodes.get(snapshot.runs?.[item.run]?.chief_node)?.title || item.title;
 }
+function needItems() {
+  const ticketOf = new Map();
+  for (const ticket of snapshot.tickets || []) for (const item of ticket.sessions) if (!ticketOf.has(item.id)) ticketOf.set(item.id, ticket);
+  const items = (snapshot.decisions || []).map(item => ({decision: item, tag: 'Build'}));
+  for (const node of sessionNodes()) {
+    if (node.state !== 'attention' && !node.stalled) continue;
+    const ticket = ticketOf.get(node.id);
+    items.push({node, tag: ticket ? ticket.tab : 'No ticket',
+      text: node.state === 'attention' ? (ticket?.name || node.doing || 'Needs you') : `Stalled ${age(node.activity_changed_at)}`});
+  }
+  return items;
+}
+function decisionNeed(entry) {
+  const item = entry.decision, row = html('div', undefined, 'need-row');
+  row.append(html('span', entry.tag, 'tag'), html('strong', decisionAsk(item)), html('span', item.text), button('Open', () => showDecision(item)));
+  return row;
+}
+function sessionNeed(entry) {
+  const node = entry.node, row = html('div', undefined, 'need-row'), actions = html('span', undefined, 'row-actions');
+  const input = html('input');
+  input.setAttribute('placeholder', 'answer');
+  input.setAttribute('aria-label', `Answer ${node.title || node.id}`);
+  input.value = drafts.get(node.id) || '';
+  input.addEventListener('input', () => drafts.set(node.id, input.value));
+  actions.append(input, button('Send', () => {
+    const text = input.value;
+    if (!text) return;
+    runAction(async () => {
+      await request('/api/action', {node: node.id, action: 'send', text});
+      drafts.delete(node.id); input.value = '';
+      $('action-status').textContent = 'Line sent.';
+    });
+  }));
+  if (node.stalled) actions.append(button('Peek', () => runAction(() => peekNode(node.id))));
+  actions.append(button('Open', () => runAction(async () => { await request('/api/action', {node: node.id, action: 'jump'}); })));
+  row.append(html('span', entry.tag, 'tag'), html('strong', node.title || node.id), html('span', entry.text), actions);
+  return row;
+}
 function renderNeeds() {
-  const open = snapshot.decisions || [];
+  const open = needItems();
   $('needs').hidden = !open.length;
-  const signature = JSON.stringify(open.map(item => [item, decisionAsk(item)]));
+  const signature = JSON.stringify(open.map(entry => entry.decision ? [entry.decision, decisionAsk(entry.decision)]
+    : [entry.node.id, entry.node.title, entry.tag, entry.text]));
   if (needsSignature === signature) return;
   needsSignature = signature;
-  $('needs').replaceChildren(html('h2', `Needs you · ${open.length}`), ...open.map(item => {
-    const row = html('div', undefined, 'need-row');
-    row.append(html('strong', decisionAsk(item)), html('span', item.text), button('Open', () => showDecision(item)));
-    return row;
-  }));
+  $('needs').replaceChildren(html('h2', `Needs you · ${open.length}`),
+    ...open.map(entry => entry.decision ? decisionNeed(entry) : sessionNeed(entry)));
 }
 function showDecision(item) {
   const run = snapshot.runs?.[item.run];

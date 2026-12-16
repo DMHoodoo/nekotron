@@ -86,108 +86,178 @@ const cell = (row, index) => text(row.children[index]);
 const body = () => $('sessions-body').children;
 """
 
-    def test_rows_group_by_initiative_then_ticket_and_show_the_ticket_cells(self):
-        output = run_page_js(self.TABLE_FIXTURE + """
-const t = (name, initiative, extra = {}) => Object.assign({gid: name, name, url: 'https://app.asana.com/0/1/' + name,
-  initiative, section: 'Doing', completed: false, host: 'local', last: now - 60, pr: null,
-  sessions: [{id: 'a', title: 'Alpha session'}]}, extra);
-load([mk('a', 'working'), mk('b', 'working'), mk('idle', 'idle'), mk('sub', 'working', {kind: 'subagent'})]);
-snapshot.tickets = [t('Zed', 'Zeta'), t('Old', 'Alpha', {last: now - 600}), t('New', 'Alpha', {host: 'laptop2',
-  sessions: [{id: 'b', title: 'Beta'}, {id: 'a', title: 'Alpha session'}, {id: 'c', title: 'Gamma'}],
-  pr: {number: 42, state: 'OPEN', checks: 'pass', url: 'https://github.com/TuleInc/nekotron/pull/42'}}),
-  t('Bare', null, {name: null, sessions: [{id: 'a', title: 'Alpha session'}]})];
-render();
+    TICKET_FIXTURE = TABLE_FIXTURE + """
+document.querySelectorAll = () => [];
+const requests = [];
+request = async (path, body) => { requests.push([path, body]); return {ok: true, tokens: {a: 't1'}, text: 'Close it text'}; };
+const t = (name, extra = {}) => Object.assign({gid: name, name, url: 'https://app.asana.com/0/1/' + name,
+  initiative: 'X', work_type: 'Build', tab: 'Build', section: 'In Progress', completed: false, next: 'Working', kind: 'Other',
+  host: 'local', last: now - 60, pr: null, created_at: '2026-12-01T00:00:00Z', sessions: [{id: 'a', title: 'Alpha session'}]}, extra);
+const col1 = () => body().map(row => row.children[1] ? cell(row, 1) : text(row.children[0]));
+const dataRows = () => body().filter(row => row.className.includes('row'));
 const links = row => descendants(row).filter(el => el.tagName === 'a').map(el => [text(el), el.attributes.href]);
-console.log(JSON.stringify({col0: body().map(row => cell(row, 0)),
-  cells: [1, 2, 3, 4, 5].map(i => cell(body()[1], i)), links: links(body()[1]),
+const buttons = row => descendants(row).filter(el => el.tagName === 'button').map(text);
+const bar = () => $('worktype').children.map(b => [text(b), b.attributes['aria-pressed'], b.className || '']);
+"""
+
+    def run_async(self, source):
+        return run_page_js(self.TICKET_FIXTURE + '(async () => {' + source + '})().catch(error => { console.error(error); process.exit(1); });')
+
+    def test_rows_group_by_initiative_and_show_next_ticket_section_session_pr_last(self):
+        output = run_page_js(self.TICKET_FIXTURE + """
+load([mk('a', 'working'), mk('b', 'working'), mk('idle', 'idle'), mk('sub', 'working', {kind: 'subagent'})]);
+snapshot.tickets = [t('Zed', {initiative: 'Zeta', next: 'Reply'}), t('Old', {initiative: 'Alpha', last: now - 600}),
+  t('New', {initiative: 'Alpha', next: 'Close out', section: 'Merged to Master', last: null,
+    sessions: [{id: 'b', title: 'Beta'}, {id: 'a', title: 'Alpha session'}, {id: 'c', title: 'Gamma'}],
+    pr: {number: 42, state: 'OPEN', checks: 'pass', url: 'https://github.com/TuleInc/nekotron/pull/42'}}),
+  t('Bare', {initiative: null, next: 'Start', sessions: [], last: null})];
+render();
+console.log(JSON.stringify({col1: col1(), cells: [0, 2, 3, 4, 5].map(i => cell(body()[1], i)),
+  bare: [0, 3, 5].map(i => cell(body()[6], i)), links: links(body()[1]),
   ticketless: $('no-ticket-list').children.map(text), summary: $('no-ticket-summary').textContent,
   status: text($('status'))}));
 """)
-        self.assertEqual(output['col0'], ['Alpha (2)', 'New', 'Old', 'Zeta (1)', 'Zed', 'No initiative (1)', 'Bare'])
-        self.assertEqual(output['cells'], ['Doing', 'Beta  +2', '#42 · pass', 'laptop2', '1m ago'])
-        self.assertEqual(output['links'], [['New', 'https://app.asana.com/0/1/New'],
-                                           ['#42 · pass', 'https://github.com/TuleInc/nekotron/pull/42']])
+        self.assertEqual(output['col1'], ['Alpha (2)', 'Old', 'New', 'Zeta (1)', 'Zed', 'No initiative (1)', 'Bare'])
+        self.assertEqual(output['cells'][0], 'Working')
+        self.assertEqual(output['bare'], ['Start', '', ''])
+        self.assertEqual(output['links'], [['Old', 'https://app.asana.com/0/1/Old']])
         self.assertEqual((output['ticketless'], output['summary']), (['idle'], 'Sessions without a ticket (1)'))
-        self.assertEqual(output['status'], '4 tickets · 2 working · 0 need you · 1 without a ticket')
+        self.assertTrue(output['status'].startswith('4 tickets · 2 working'))
 
-    def test_work_type_bar_counts_shown_rows_filters_on_click_and_remembers_the_choice(self):
-        fixture = self.TABLE_FIXTURE + """
-const t = (name, work_type, last = now - 60) => ({name, gid: name, url: 'https://app.asana.com/0/1/' + name, initiative: 'X',
-  section: 'Doing', completed: false, host: 'local', last, work_type, sessions: [{id: 'a', title: 'A'}]});
+    def test_tabs_count_rows_amber_when_an_action_waits_and_remember_the_choice(self):
+        fixture = self.TICKET_FIXTURE + """
 load([mk('a', 'working')]);
-snapshot.tickets = [t('b1', 'Build'), t('b2', 'Build'), t('s1', 'Support'), t('l1', 'Lead'), t('n1', null),
-  t('old', 'Maintain', now - 5 * 86400)];
+snapshot.tickets = [t('b1'), t('b2', {next: 'Reply'}), t('b3', {next: 'Close out'}), t('s1', {tab: 'Support', work_type: 'Support', kind: 'New', next: 'Start'}),
+  t('s2', {tab: 'Support', work_type: 'Support', kind: 'Pay'}), t('l1', {tab: 'Lead', work_type: 'Lead'}),
+  t('n1', {tab: 'Not set', work_type: null}), t('back', {section: 'Backlog', next: 'Start'})];
 render();
-const bar = () => $('worktype').children.map(b => [text(b), b.attributes['aria-pressed']]);
 """
         output = run_page_js(fixture + """
 const initial = bar();
 $('worktype').children[0].click();
-const filtered = [bar()[0], body().map(row => cell(row, 0)), localStorage['fleetmap.worktype']];
-$('worktype').children[0].click();
-console.log(JSON.stringify({initial, filtered, cleared: body().map(row => cell(row, 0)), saved: localStorage['fleetmap.worktype']}));
+const filtered = [bar()[0], col1(), localStorage['fleetmap.worktype']];
+$('worktype').children[4].click();
+console.log(JSON.stringify({initial, filtered, all: body().length, saved: localStorage['fleetmap.worktype']}));
 """)
-        self.assertEqual(output['initial'], [['Build 2', 'false'], ['Support 1', 'false'], ['Maintain 0', 'false'],
-                                             ['Lead 1', 'false'], ['Not set 1', 'false']])
-        self.assertEqual(output['filtered'], [['Build 2', 'true'], ['X (2)', 'b1', 'b2'], 'Build'])
-        self.assertEqual((output['cleared'], output['saved']), (['X (5)', 'b1', 'b2', 's1', 'l1', 'n1'], ''))
+        self.assertEqual(output['initial'], [
+            ['Build 3 · 2 need you', 'false', 'amber'], ['Support 2 · 1 new', 'false', 'amber'],
+            ['Maintain 0', 'false', ''], ['Lead 1', 'false', ''], ['All 7 · 2 need you', 'true', 'amber'],
+            ['Not set 1', 'false', '']])
+        self.assertEqual(output['filtered'][:2], [['Build 3 · 2 need you', 'true', 'amber'], ['X (3)', 'b1', 'b2', 'b3']])
+        self.assertEqual((output['filtered'][2], output['all'], output['saved']), ('Build', 8, ''))
         self.assertEqual(run_page_js(fixture + """
-console.log(JSON.stringify([bar()[1], body().map(row => cell(row, 0))]));
-""", storage="{'fleetmap.worktype': 'Support'}"), [['Support 1', 'true'], ['X (1)', 's1']])
+console.log(JSON.stringify([bar()[1][1], bar()[4][1]]));
+""", storage="{'fleetmap.worktype': 'Support'}"), ['true', 'false'])
 
-    def test_closed_ticket_shows_until_local_midnight_of_its_last_activity(self):
-        output = run_page_js(self.TABLE_FIXTURE + """
-const t = (name, extra) => Object.assign({name, url: 'https://app.asana.com/0/1/' + name, initiative: 'X',
-  section: 'Doing', completed: false, host: 'local', last: now - 60, sessions: [{id: 'a', title: 'A'}]}, extra);
+    def test_support_tab_groups_by_kind_with_new_first_and_oldest_first(self):
+        output = run_page_js(self.TICKET_FIXTURE + """
 load([mk('a', 'working')]);
-snapshot.tickets = [t('open old', {last: now - 5 * 86400}), t('closed today', {section: 'Closed'}),
-  t('merged today', {section: 'Merged to Master'}), t('completed today', {completed: true}),
-  t('closed old', {completed: true, last: now - 3 * 86400})];
-render();
-const shown = body().map(row => cell(row, 0));
-$('search').value = 'closed old'; $('search').listeners.input({target: $('search')});
-console.log(JSON.stringify([shown, body().map(row => cell(row, 0))]));
+const s = (name, kind, created_at) => t(name, {tab: 'Support', work_type: 'Support', kind, created_at, sessions: []});
+snapshot.tickets = [s('o1', 'Other', '2026-12-03'), s('p2', 'Pay', '2026-12-05'), s('p1', 'Pay', '2026-12-02'),
+  s('n1', 'New', '2026-12-09'), s('a1', 'Access', '2026-12-01'), s('l1', 'Lead & data', '2026-12-01'), s('h1', 'Handoff booking', '2026-12-01'), t('build')];
+workType = 'Support'; render();
+console.log(JSON.stringify(col1()));
 """)
-        self.assertEqual(output[0], ['X (3)', 'closed today', 'merged today', 'completed today'])
-        self.assertEqual(output[1], ['X (1)', 'closed old'])
+        self.assertEqual(output, ['New (1)', 'n1', 'Pay (2)', 'p1', 'p2', 'Handoff booking (1)', 'h1', 'Lead & data (1)', 'l1',
+                                  'Access (1)', 'a1', 'Other (1)', 'o1'])
 
-    def test_older_open_tickets_hide_behind_a_toggle_and_pending_lookups_show_one_line(self):
-        output = run_page_js(self.TABLE_FIXTURE + """
-const t = (name, last) => ({name, gid: name, url: 'https://app.asana.com/0/1/' + name, initiative: 'X',
-  section: 'Doing', completed: false, host: 'local', last, sessions: [{id: 'a', title: 'A'}]});
+    def test_backlog_tickets_collapse_into_one_line_and_search_finds_them(self):
+        output = run_page_js(self.TICKET_FIXTURE + """
 load([mk('a', 'working')]);
-snapshot.tickets = [t('today', now - 60), t('old', now - 5 * 86400)];
-snapshot.tickets_loading = 3;
+snapshot.tickets = [t('today'), t('b1', {section: 'Backlog', next: 'Start'}), t('b2', {section: 'Backlog', next: 'Start'})];
+snapshot.tickets_loading = 1;
 render();
-const before = [body().map(row => cell(row, 0)), $('older-toggle').textContent, $('tickets-loading').textContent, $('tickets-loading').hidden];
-$('older-toggle').click();
-const after = [body().map(row => cell(row, 0)), $('older-toggle').textContent];
-snapshot.tickets_loading = 0; render();
-console.log(JSON.stringify({before, after, hidden: $('tickets-loading').hidden, status: text($('status'))}));
+const before = [col1(), $('backlog-toggle').textContent, $('tickets-loading').hidden, bar()[0][0]];
+$('backlog-toggle').click();
+const after = [col1(), $('backlog-toggle').textContent];
+$('backlog-toggle').click();
+$('search').value = 'b2'; $('search').listeners.input({target: $('search')});
+console.log(JSON.stringify({before, after, searched: col1()}));
 """)
-        self.assertEqual(output['before'], [['X (1)', 'today'], 'Show 1 older tickets', 'Loading 3 tickets from Asana…', False])
-        self.assertEqual(output['after'], [['X (2)', 'today', 'old'], 'Hide older tickets'])
-        self.assertTrue(output['hidden'])
-        self.assertTrue(output['status'].startswith('2 tickets'))
+        self.assertEqual(output['before'], [['X (1)', 'today'], '2 backlog tickets', False, 'Build 1'])
+        self.assertEqual(output['after'], [['X (3)', 'today', 'b1', 'b2'], 'Hide backlog tickets'])
+        self.assertEqual(output['searched'], ['X (1)', 'b2'])
 
-    def test_support_table_lists_requests_or_one_muted_line_when_unavailable(self):
-        output = run_page_js(self.TABLE_FIXTURE + """
-load([]);
-const down = [$('support-unavailable').hidden, $('support').hidden];
-snapshot.support = [{name: 'Fix login', url: 'https://app.asana.com/0/1/5', requester: 'Rep One', section: 'New',
-    assignee: null, created_at: new Date((now - 3 * 3600) * 1000).toISOString()},
-  {name: 'Reset', url: 'https://app.asana.com/0/1/6', requester: 'Rep Two', section: 'Doing',
-    assignee: 'Ann', created_at: new Date((now - 2 * 86400) * 1000).toISOString()}];
+    def test_row_buttons_follow_the_next_action_and_the_group(self):
+        output = run_page_js(self.TICKET_FIXTURE + """
+load([mk('a', 'working')]);
+snapshot.tickets = [t('working'), t('stalled', {next: 'Stalled'}), t('done', {next: 'Close out', section: 'Closed'}),
+  t('new', {tab: 'Support', work_type: null, kind: 'New', next: 'Start', sessions: []}),
+  t('merged new', {tab: 'Support', kind: 'New', next: 'Close out', sessions: []})];
 render();
-console.log(JSON.stringify({down, text: text($('support-unavailable')), up: [$('support-unavailable').hidden, $('support').hidden],
-  rows: $('support-body').children.map(row => row.children.map(text)),
-  amber: byClass($('support-body').children[0], 'amber').map(text)}));
+console.log(JSON.stringify(dataRows().map(row => [cell(row, 1), buttons(row)])));
 """)
-        self.assertEqual(output['down'], [False, True])
-        self.assertEqual(output['up'], [True, False])
-        self.assertEqual(output['rows'][0], ['Fix login', 'Rep One', 'New', 'Unassigned', '3h'])
-        self.assertEqual(output['rows'][1][3:], ['Ann', '2d'])
-        self.assertEqual(output['amber'], ['Unassigned'])
+        self.assertEqual(output, [
+            ['working', ['Alpha session', 'Open', 'Send']], ['stalled', ['Alpha session', 'Open', 'Send', 'Peek']],
+            ['done', ['Alpha session', 'Open', 'Send', 'Close out']], ['new', ['Take', 'Close']],
+            ['merged new', ['Close out', 'Take']]])
+
+    def test_section_and_work_type_lists_post_and_a_failure_shows_on_the_row_only(self):
+        output = self.run_async("""
+load([mk('a', 'working')]);
+snapshot.tickets = [t('one', {work_type: null, tab: 'Not set'}), t('two', {work_type: null, tab: 'Not set'})];
+render();
+const picks = row => descendants(row).filter(el => el.tagName === 'select');
+const first = dataRows().find(row => cell(row, 1) === 'one');
+picks(first)[0].value = 'Closed'; picks(first)[0].listeners.change();
+picks(first)[1].value = 'Lead'; picks(first)[1].listeners.change();
+await new Promise(done => setTimeout(done, 10));
+const afterOk = [requests.slice(), cell(dataRows().find(row => cell(row, 1) === 'one'), 6)];
+request = async () => { throw new Error('The task is assigned to someone else'); };
+const second = dataRows().find(row => cell(row, 1) === 'two');
+picks(second)[1].value = 'Support'; picks(second)[1].listeners.change();
+await new Promise(done => setTimeout(done, 10));
+const rows = dataRows().filter(row => ['one', 'two'].includes(cell(row, 1)));
+console.log(JSON.stringify({afterOk, bad: rows.map(row => cell(row, 6)), picks: picks(first).length}));
+""")
+        self.assertEqual(output['afterOk'][0], [['/api/ticket', {'gid': 'one', 'op': 'section', 'value': 'Closed'}],
+                                                ['/api/ticket', {'gid': 'one', 'op': 'worktype', 'value': 'Lead'}]])
+        self.assertIn('Saved', output['afterOk'][1])
+        self.assertEqual([('assigned to someone else' in cell) for cell in output['bad']], [False, True])
+
+    def test_close_out_asks_to_confirm_then_posts_the_tokens_and_take_posts_at_once(self):
+        output = self.run_async("""
+$('overlay').showModal = () => { $('overlay').open = true; };
+$('overlay').close = () => { $('overlay').open = false; };
+$('send-text').focus = () => {}; $('cancel-overlay').focus = () => {};
+load([mk('a', 'working')]);
+snapshot.tickets = [t('done', {next: 'Close out', section: 'Closed'}), t('new', {tab: 'Support', kind: 'New', next: 'Start', sessions: []})];
+render();
+const press = (name, label) => descendants(dataRows().find(row => cell(row, 1) === name)).find(el => el.tagName === 'button' && text(el) === label).click();
+press('done', 'Close out');
+await new Promise(done => setTimeout(done, 10));
+const confirm = [requests.slice(), $('overlay-text').textContent, $('confirm-close').hidden, $('overlay-title').textContent];
+$('confirm-close').click();
+await new Promise(done => setTimeout(done, 10));
+press('new', 'Take');
+await new Promise(done => setTimeout(done, 10));
+console.log(JSON.stringify({confirm, requests, open: $('overlay').open}));
+""")
+        self.assertEqual(output['confirm'], [[['/api/confirm-ticket?gid=done', None]], 'Close it text', False, 'Close out: done?'])
+        self.assertEqual(output['requests'][1:], [['/api/ticket', {'gid': 'done', 'op': 'close', 'tokens': {'a': 't1'}}],
+                                                  ['/api/ticket', {'gid': 'new', 'op': 'take'}]])
+        self.assertFalse(output['open'])
+
+    def test_needs_you_lists_waiting_and_stalled_sessions_with_a_work_type_tag(self):
+        output = self.run_async("""
+load([mk('a', 'attention'), mk('b', 'working', {stalled: true, activity_changed_at: now - 840}), mk('c', 'working'), mk('d', 'attention')]);
+snapshot.tickets = [t('Pay Ann', {tab: 'Support', sessions: [{id: 'a', title: 'a'}]}), t('Slow', {sessions: [{id: 'b', title: 'b'}]})];
+render();
+const rows = $('needs').children.slice(1);
+const input = descendants(rows[0]).find(el => el.tagName === 'input');
+input.value = 'yes'; input.listeners.input();
+render();
+const send = descendants($('needs').children[1]).find(el => el.tagName === 'button' && text(el) === 'Send');
+input.value = 'yes'; send.click();
+await new Promise(done => setTimeout(done, 10));
+console.log(JSON.stringify({hidden: $('needs').hidden, rows: rows.map(row => row.children.slice(0, 3).map(text)),
+  buttons: rows.map(buttons), requests, status: text($('status'))}));
+""")
+        self.assertFalse(output['hidden'])
+        self.assertEqual(output['rows'], [['Support', 'a', 'Pay Ann'], ['Build', 'b', 'Stalled 14m'], ['No ticket', 'd', 'Needs you']])
+        self.assertEqual(output['buttons'], [['Send', 'Open'], ['Send', 'Peek', 'Open'], ['Send', 'Open']])
+        self.assertEqual(output['requests'], [['/api/action', {'node': 'a', 'action': 'send', 'text': 'yes'}]])
+        self.assertIn('3 need you', output['status'])
 
     def test_search_shows_a_matching_ticket_less_session(self):
         output = run_page_js(self.TABLE_FIXTURE + """
@@ -259,7 +329,7 @@ console.log(JSON.stringify([shown, $('rejected-status').hidden]));
     def test_page_references_every_endpoint_and_encoding(self):
         html = (ROOT / "kitty/fleetmap/page.html").read_text()
         for value in ["/api/state", "/api/action", "/api/assign", "/api/confirm",
-                      "/api/promote", "/api/move", "/api/open-plan",
+                      "/api/promote", "/api/move", "/api/open-plan", "/api/ticket", "/api/confirm-ticket",
                       "Decision", "X-Fleet-Key", "visibilitychange", "Legend", "subagents_shown"]:
             self.assertIn(value, html)
         self.assertNotIn("<script src=", html)

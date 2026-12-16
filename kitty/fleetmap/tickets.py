@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+"""Ticket row rules: Support kind, Work type tab and the Next action."""
+import re
+
+# First match wins; case-insensitive on the ticket name.
+SUPPORT_KINDS = (
+    ('Pay', r'commission|commisson|salary|bonus|payday|base pay|deduction|pay statement'),
+    ('Access', r'\brole\b|access|permission|terminat|deactivat'),
+    ('Handoff booking', r'open slot|slot|reschedul|re-schedule|need ae|unable to book|handoff|hand off'),
+    ('Lead & data', r'bureau|owner|lead|duplicate|outcome date|top-up|directline|crs|recording|call'),
+)
+WORK_TYPES = ('Build', 'Support', 'Maintain', 'Lead')
+NEXT_ORDER = ('Reply', 'Close out', 'Stalled', 'Start', 'Working', 'Idle')
+DONE_SECTIONS = ('Closed', 'Merged to Master')
+
+
+def support_kind(ticket):
+    """New, a keyword kind, or Other. New is section New (not yet taken)."""
+    if ticket.get('section') == 'New':
+        return 'New'
+    name = ticket.get('name') or ''
+    return next((kind for kind, pattern in SUPPORT_KINDS if re.search(pattern, name, re.I)), 'Other')
+
+
+def tab_of(ticket):
+    """The Work type, else Support for an untaken request, else Not set."""
+    if ticket.get('work_type') in WORK_TYPES:
+        return ticket['work_type']
+    return 'Support' if ticket.get('section') == 'New' or ticket.get('assignee', '') is None else 'Not set'
+
+
+def next_action(ticket, nodes):
+    """The one action that waits on Hassan, or '' for a completed ticket. `nodes` are the linked sessions."""
+    if any(node['state'] == 'attention' for node in nodes):
+        return 'Reply'
+    merged = (ticket.get('pr') or {}).get('state') == 'MERGED'
+    if not ticket.get('completed') and (ticket.get('section') in DONE_SECTIONS or merged):
+        return 'Close out'
+    if ticket.get('completed'):
+        return ''
+    if any(node.get('stalled') for node in nodes):
+        return 'Stalled'
+    if not nodes:
+        return 'Start'
+    return 'Working' if any(node['state'] == 'working' for node in nodes) else 'Idle'
+
+
+def next_rank(action):
+    return NEXT_ORDER.index(action) if action in NEXT_ORDER else len(NEXT_ORDER)

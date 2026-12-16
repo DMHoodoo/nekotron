@@ -10,6 +10,7 @@ import time
 
 import fleet_tmux
 from .asana import AsanaClient
+from .tickets import next_action, next_rank, support_kind, tab_of
 from .clusters import CONFIG_PATH, cluster_for, load, repository_from_path, short_name, stage_for
 from .edges import Edge, Resolver, build_edges
 from .ladder import Ladder, never_prompted
@@ -156,7 +157,7 @@ class Collector:
         self._slow_input = None
         self._slow = {'ladders': {}, 'memory': {}, 'stale': {}, 'hosts': {},
                       'environments': [], 'environment_error': None, 'git': {}, 'tmux': {},
-                      'repository': {}, 'worktrees': {}, 'roots': [], 'tickets': {}, 'support': None}
+                      'repository': {}, 'worktrees': {}, 'roots': [], 'tickets': False}
         self._absent = {}
         self._local_input = ([], set(), [])
         self._host_threads = {}
@@ -304,7 +305,7 @@ class Collector:
             return
         ladders, projections, hosts = inputs
         result = {
-            'support': self.asana.support(),
+            'tickets': self.asana.tickets(),
             'ladders': {key: self.ladder.rung(*key) for key in ladders},
             'memory': {key: self.memory.probe(*key) for key in hosts},
             'stale': {},
@@ -314,40 +315,38 @@ class Collector:
                 result['stale'][key] = self.stale.check(projection, gate, branch)
         with self._slow_lock:
             self._slow.update(result)
-        # Newest touch first, and each answer publishes at once, so today's rows fill in first.
-        latest = {}
-        for f in list(self.facts.values()):
-            for gid, epoch in f.ticket_gids.items():
-                latest[gid] = max(epoch, latest.get(gid, 0))
-        for gid in sorted(latest, key=latest.get, reverse=True):
-            answer = self.asana.lookup(gid)
-            with self._slow_lock:
-                self._slow['tickets'] = {**self._slow['tickets'], gid: answer}
 
-    def _ticket_rows(self, nodes, lookups):
-        """Rows for Ticket Triage tasks that a non-subagent session touched, and the count still awaiting Asana."""
+    def _ticket_rows(self, nodes, mine):
+        """One row per open ticket of Hassan, sorted by Next then last activity.
+
+        `mine` is Asana's list, None when Asana failed (rows then come from the transcripts, named by gid),
+        or False before its first answer (no rows, one loading flag).
+        """
+        if mine is False:
+            return [], 1
         touched = {}
         for node in nodes:
             facts = self.facts.get(node['id'])
             if facts and node['kind'] != 'subagent':
                 for gid, epoch in facts.ticket_gids.items():
                     touched.setdefault(gid, []).append((epoch, node))
-        rows, loading = [], 0
-        for gid, sessions in touched.items():
-            if gid not in lookups:
-                loading += 1
-                continue
-            info = lookups[gid]
-            if info and (info.get('member') is False or info.get('mine') is False):
-                continue
-            sessions.sort(key=lambda item: item[0], reverse=True)
-            latest = sessions[0][1]
-            rows.append(dict(
-                {'gid': gid, 'name': gid, 'url': f'https://app.asana.com/0/{TICKET_PROJECT}/{gid}'}, **(info or {}),
-                sessions=[{'id': n['id'], 'title': n['title']} for _, n in sessions],
-                pr=(latest.get('ladder') or {}).get('pr'), host=latest['host'],
-                last=sessions[0][0]))
-        return rows, loading
+        if mine is None:
+            mine = [{'gid': gid, 'name': gid, 'url': f'https://app.asana.com/0/{TICKET_PROJECT}/{gid}'}
+                    for gid in touched]
+        rows = []
+        for info in mine:
+            sessions = sorted(touched.get(info['gid'], []), key=lambda item: item[0], reverse=True)
+            linked = [node for _, node in sessions]
+            row = dict(info, sessions=[{'id': n['id'], 'title': n['title']} for n in linked],
+                       pr=(linked[0].get('ladder') or {}).get('pr') if linked else None,
+                       host=linked[0]['host'] if linked else None,
+                       last=sessions[0][0] if sessions else None)
+            row['next'] = next_action(row, linked)
+            row['tab'] = tab_of(row)
+            row['kind'] = support_kind(row)
+            rows.append(row)
+        rows.sort(key=lambda row: (next_rank(row['next']), -(row['last'] or 0)))
+        return rows, 0
 
     def _read(self, node_id, path, *, dispatched=False):
         source = (path, dispatched)
@@ -575,7 +574,7 @@ class Collector:
         with self._slow_lock:
             self._slow_input = (ladders, projections, probes)
         return dict(runs=matrices, clusters=clusters, decisions=decision_strip(projections),
-                    tickets=tickets, tickets_loading=loading, support=slow['support'],
+                    tickets=tickets, tickets_loading=loading,
                     rejected_projections=rejected, unattributed_rejections=unattributed)
 
     def _poll_host(self, host, sessions):
