@@ -124,6 +124,20 @@ console.log(JSON.stringify({a: body().map(row => [0, 1, 2, 3, 4, 5, 6].map(i => 
         self.assertEqual(output['links'][2], [['https://app.asana.com/0/1/7', 'https://app.asana.com/0/1/7']])
         self.assertEqual(output['none'], ['No ticket'])
 
+    def test_group_toggle_shows_one_heading_per_initiative_and_remembers_the_choice(self):
+        output = run_page_js(self.TABLE_FIXTURE + """
+const t = initiative => ({url: 'https://app.asana.com/0/1/9', initiative});
+load([mk('x1', 'working', {ticket: t('Zeta')}), mk('n1', 'working'), mk('a1', 'working', {ticket: t('Alpha')}),
+  mk('x2', 'done', {done_at: now - 10, ticket: t('Zeta')}), mk('idle', 'idle', {ticket: t('Alpha')})]);
+const flat = body().map(row => cell(row, 0));
+$('group-toggle').click();
+const grouped = body().map(row => cell(row, 0));
+console.log(JSON.stringify({flat, grouped, saved: localStorage['fleetmap.group']}));
+""")
+        self.assertEqual(output['flat'], ['x1', 'n1', 'a1', 'x2'])
+        self.assertEqual(output['grouped'], ['Alpha (1)', 'a1', 'Zeta (2)', 'x1', 'x2', 'No initiative (1)', 'n1'])
+        self.assertEqual(output['saved'], '1')
+
     def test_header_counts_need_you_from_the_decision_rows(self):
         output = self.run_decision_js("console.log(JSON.stringify(text($('status'))));")
         self.assertIn('1 need you', output)

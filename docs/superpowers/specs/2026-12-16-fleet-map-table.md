@@ -52,6 +52,9 @@ Click a row to open the existing detail panel.
 7. **`Done` rows stay until local midnight**, then leave the table.
    Ruling (Hassan, 2026-12-16).
 8. **No token, no names.** When `asana.env` is missing, the Ticket cell shows the bare task URL and the Initiative cell is empty.
+9. **A `Group by initiative` toggle** sits next to the search box. It is off by default and the browser remembers it.
+   When on, the table shows one heading row per initiative with its row count. Sessions with no initiative go in a last group, `No initiative`.
+   The sort inside each group, the idle rule, search and the Done rule do not change.
 
 ## Out of scope
 
