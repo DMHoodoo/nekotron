@@ -16,8 +16,9 @@ from .clusters import CONFIG_PATH, load, move, promote, save_assign, update_stag
 from .model import Collector
 from .orca import OrcaClient
 from .projection import STAGES
-from .tickets import followup_prompt, kit_items, start_dir, start_prompt
+from .tickets import CHIEF_BRIEF, CHIEF_TAKE, CHIEF_TITLE, chief_node, followup_prompt, kit_items, start_dir, start_prompt
 from .providers import providers_from_config
+
 
 PAGE = Path(__file__).with_name('page.html')
 SERVER_INFO = Path.home() / '.config' / 'nekotron' / 'fleet-map.server.json'
@@ -149,6 +150,18 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception as error:
                 result = {'ok': False, 'error': str(error)}
             self._json(result)
+        elif self.route.path == '/api/confirm-chief':
+            try:
+                ticket = self._chiefs(self.query.get('gid', [''])[0])
+                fleet.collector.asana.notes(ticket['gid'])
+                chief, where = chief_node(fleet._snapshot_copy().get('nodes', [])), start_dir('')
+                text = (f'Send "{ticket["name"]}" to the Chief session.' if chief else
+                        f'No Chief session is live. Open a new kitty tab titled Chief in {where} '
+                        f'and send it "{ticket["name"]}".')
+                result = {'text': text, 'token': fleet.confirm_destination(('chief', ticket['gid']))}
+            except Exception as error:
+                result = {'ok': False, 'error': str(error)}
+            self._json(result)
         else:
             self._json({'ok': False, 'error': 'Not found'}, status=404)
 
@@ -156,6 +169,12 @@ class _Handler(BaseHTTPRequestHandler):
         ticket = self._ticket(gid)
         if ticket.get('tab') != 'Support':
             raise ValueError('The ticket is not a Support ticket')
+        return ticket
+
+    def _chiefs(self, gid):
+        ticket = self._ticket(gid)
+        if ticket.get('tab') not in ('Build', 'Maintain'):
+            raise ValueError('The ticket is not a Build or Maintain ticket')
         return ticket
 
     def _startable(self, gid):
@@ -188,6 +207,15 @@ class _Handler(BaseHTTPRequestHandler):
             fleet.validate_destination(body.get('token'), ('followup', gid))
             notes = asana.notes(gid)
             fleet.actions.start_claude(ticket['name'], followup_prompt(ticket, notes, kit_items(gid)), start_dir(notes))
+        elif op == 'chief':
+            ticket = self._chiefs(gid)
+            fleet.validate_destination(body.get('token'), ('chief', gid))
+            prompt = start_prompt(ticket, asana.notes(gid))
+            chief = chief_node(fleet._snapshot_copy().get('nodes', []))
+            if chief:
+                fleet.actions.send(chief, f'{CHIEF_TAKE}\n{prompt}')
+            else:
+                fleet.actions.start_claude(CHIEF_TITLE, f'{CHIEF_BRIEF}\n\n{prompt}', start_dir(''))
         elif op == 'close':
             nodes = self._linked(self._ticket(gid)) if self._known(gid) else []
             tokens = body.get('tokens') if isinstance(body.get('tokens'), dict) else {}

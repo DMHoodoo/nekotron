@@ -123,3 +123,15 @@ def followup_prompt(ticket, notes, items):
     record = '\n'.join(json.dumps({key: item.get(key) for key in keys}) for item in items) or '(no linked item)'
     section = f"Kit's record:\n{record}"[:KIT_LIMIT]
     return f'{start_prompt(ticket, notes)}\n\n{section}\n\nRead the Slack thread with: {KIT_READ} <channel>:<thread_ts>'
+
+
+CHIEF_TITLE = 'Chief'
+CHIEF_TAKE = 'New ticket from Hassan for your queue:'
+CHIEF_BRIEF = ('You are Chief. You own Build and Maintain tickets in Asana FDE - Sales (Hassan) 1221602195624880. '
+               'Hassan sends you tickets from the fleet map. For each: plan, wait for his go, then run sonnet workers '
+               'in worktrees, open PRs, comment the PR on the ticket and move it to Pending Review. Never merge.')
+
+
+def chief_node(nodes):
+    """The live Claude session whose title is exactly Chief, else None."""
+    return next((node for node in nodes if node.get('kind') == 'claude' and node.get('title') == CHIEF_TITLE), None)

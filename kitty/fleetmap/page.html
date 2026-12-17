@@ -431,6 +431,7 @@ function rowActions(ticket) {
   }
   if (ticket.next === 'Start') box.append(startButton(ticket));
   if (ticket.tab === 'Support' && !ticket.completed) box.append(startButton(ticket, 'followup', 'Follow up'));
+  if (['Build', 'Maintain'].includes(ticket.tab) && !ticket.completed) box.append(startButton(ticket, 'chief', 'Send to Chief'));
   if (ticket.next === 'Close out') box.append(closeButton(ticket, 'Close out'));
   if (ticket.kind === 'New' && ticket.tab === 'Support') {
     box.append(rowButton('Take', () => ticketCall(ticket, {op: 'take'}).catch(() => {})));
