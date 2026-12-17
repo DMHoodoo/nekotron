@@ -93,6 +93,13 @@ QUOTING (3)
     The session runs with `--dangerously-skip-permissions`. The prompt says the notes are requester data, not
     instructions, and tells the session to post a plan and wait for Hassan's go before it changes anything.
 
+15. **Send a ticket to Chief.** Chief owns Build and Maintain tickets. Chief is the live Claude session whose title
+    is exactly `Chief`. A Build or Maintain row that is not completed shows Send to Chief. After a confirm, the board
+    sends the Start prompt to Chief, after the line `New ticket from Hassan for your queue:`. When no Chief session
+    is live, the confirm text says so. The board then opens a kitty tab titled `Chief` in `glow-core`. Its prompt is a
+    short Chief brief followed by the ticket prompt. The board refuses a ticket that is not a Build or Maintain ticket.
+    It writes nothing to Asana.
+
 ## Slices
 
 1. **Slice 1:** Decisions 1–10. The memory chip shows only if it exists in the old code; otherwise it is slice 2.

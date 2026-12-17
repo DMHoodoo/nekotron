@@ -421,6 +421,49 @@ class FleetMapHTTP(unittest.TestCase):
                          {'ok': False, 'error': 'The task is not in Ticket Triage or FDE - Sales'})
         self.assertEqual(self.actions.start_calls, [])
 
+    def chief_state(self, *nodes):
+        self.start_state(tab='Build')
+        with self.instance._lock:
+            self.instance._snapshot['nodes'] = list(nodes)
+            self.instance._snapshot['tickets'] += [{'gid': '11', 'name': 'Help', 'tab': 'Support', 'sessions': []},
+                                                   {'gid': '12', 'name': 'Lead', 'tab': 'Lead', 'sessions': []}]
+        self.actions.sent = []
+        self.actions.send = lambda node, text: self.actions.sent.append((node['id'], text))
+        self.asana(notes='Do the thing')
+
+    def test_send_to_an_existing_chief_sends_the_ticket_prompt(self):
+        self.chief_state(dict(NODE, title='Other'), dict(NODE, id='local:sid:chief', title='Chief'))
+        self.assertFalse(self.ticket_post(gid='9', op='chief')['ok'])
+        confirmation = self.json_request('/api/confirm-chief?gid=9')
+        self.assertIn('Send "Fix it" to the Chief session', confirmation['text'])
+        self.assertEqual(self.ticket_post(gid='9', op='chief', token=confirmation['token']), {'ok': True})
+        [(node_id, text)] = self.actions.sent
+        self.assertEqual(node_id, 'local:sid:chief')
+        self.assertTrue(text.startswith('New ticket from Hassan for your queue:\nWork on this ticket: Fix it'))
+        self.assertIn('Do the thing', text)
+        self.assertEqual(self.actions.start_calls, [])
+
+    def test_send_to_chief_starts_chief_when_none_is_live(self):
+        self.chief_state(dict(NODE, title='Chiefs'))
+        confirmation = self.json_request('/api/confirm-chief?gid=9')
+        self.assertIn('No Chief session is live', confirmation['text'])
+        self.assertEqual(self.ticket_post(gid='9', op='chief', token=confirmation['token']), {'ok': True})
+        [(title, prompt)] = self.actions.start_calls
+        self.assertEqual(title, 'Chief')
+        self.assertTrue(prompt.startswith('You are Chief. You own Build and Maintain tickets'))
+        self.assertIn('Work on this ticket: Fix it', prompt)
+        self.assertEqual(self.actions.sent, [])
+
+    def test_send_to_chief_refuses_support_and_lead_rows_and_a_used_token(self):
+        self.chief_state()
+        for gid in ('11', '12', '404'):
+            self.assertFalse(self.json_request(f'/api/confirm-chief?gid={gid}')['ok'])
+            self.assertFalse(self.ticket_post(gid=gid, op='chief', token='x')['ok'])
+        confirmation = self.json_request('/api/confirm-chief?gid=9')
+        self.assertTrue(self.ticket_post(gid='9', op='chief', token=confirmation['token'])['ok'])
+        self.assertFalse(self.ticket_post(gid='9', op='chief', token=confirmation['token'])['ok'])
+        self.assertEqual(len(self.actions.start_calls), 1)
+
     def test_promote_and_move_update_pin_and_stage(self):
         self.wait_for_snapshot()
         self.assertEqual(self.json_request('/api/promote', body={

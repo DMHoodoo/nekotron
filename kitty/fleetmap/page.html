@@ -407,12 +407,12 @@ function closeButton(ticket, label) {
     } catch (error) { setNote(ticket.gid, error.message || String(error), true); }
   }), 'danger');
 }
-function startButton(ticket) {
-  return rowButton('Start', () => runAction(async () => {
+function startButton(ticket, op = 'start', label = 'Start') {
+  return rowButton(label, () => runAction(async () => {
     try {
-      const result = await request(`/api/confirm-start?gid=${encodeURIComponent(ticket.gid)}`);
-      openOverlay(`Start: ${ticket.name || ticket.gid}?`, null);
-      pendingTicket = {gid: ticket.gid, body: {op: 'start', token: result.token}};
+      const result = await request(`/api/confirm-${op}?gid=${encodeURIComponent(ticket.gid)}`);
+      openOverlay(`${label}: ${ticket.name || ticket.gid}?`, null);
+      pendingTicket = {gid: ticket.gid, body: {op, token: result.token}};
       $('overlay-text').textContent = result.text;
       $('confirm-close').hidden = false;
       $('cancel-overlay').focus();
@@ -430,6 +430,7 @@ function rowActions(ticket) {
     if (ticket.next === 'Stalled') box.append(rowButton('Peek', () => runAction(() => peekNode(node.id))));
   }
   if (ticket.next === 'Start') box.append(startButton(ticket));
+  if (['Build', 'Maintain'].includes(ticket.tab) && !ticket.completed) box.append(startButton(ticket, 'chief', 'Send to Chief'));
   if (ticket.next === 'Close out') box.append(closeButton(ticket, 'Close out'));
   if (ticket.kind === 'New' && ticket.tab === 'Support') {
     box.append(rowButton('Take', () => ticketCall(ticket, {op: 'take'}).catch(() => {})));
