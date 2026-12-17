@@ -142,12 +142,29 @@ console.log(JSON.stringify({initial, filtered, all: body().length, saved: localS
         self.assertEqual(output['initial'], [
             ['Build 3 · 2 need you', 'false', 'amber'], ['Support 2 · 1 new', 'false', 'amber'],
             ['Maintain 0', 'false', ''], ['Lead 1', 'false', ''], ['All 7 · 2 need you', 'true', 'amber'],
-            ['Not set 1', 'false', '']])
+            ['Not set 1', 'false', ''], ['Standup 7 · 2 need you', 'false', 'amber']])
         self.assertEqual(output['filtered'][:2], [['Build 3 · 2 need you', 'true', 'amber'], ['X (3)', 'b1', 'b2', 'b3']])
         self.assertEqual((output['filtered'][2], output['all'], output['saved']), ('Build', 8, ''))
         self.assertEqual(run_page_js(fixture + """
 console.log(JSON.stringify([bar()[1][1], bar()[4][1]]));
 """, storage="{'fleetmap.worktype': 'Support'}"), ['true', 'false'])
+
+    def test_standup_tab_groups_by_section_sorts_by_work_type_and_shows_fields(self):
+        output = run_page_js(self.TICKET_FIXTURE + """
+load([mk('a', 'attention')]);
+const s = (name, section, work_type, extra = {}) => t(name, Object.assign({section, work_type, priority: 'High', days_open: 3, waiting_on: 'Samad'}, extra));
+snapshot.tickets = [s('pr1', 'Pending Review', 'Build'), s('ip-lead', 'In Progress', 'Lead'), s('ip-build', 'In Progress', 'Build', {sessions: []}),
+  s('ip-support', 'In Progress', 'Support'), s('bl', 'Blocked', 'Maintain'), s('mm', 'Merged to Master', 'Build'),
+  s('done', 'In Progress', 'Build', {completed: true}), s('assigned', 'Assigned', 'Build'), s('empty', 'In Progress', 'Build', {days_open: null, sessions: []})];
+workType = 'Standup'; render();
+console.log(JSON.stringify({col0: body().map(row => text(row.children[0])), row: dataRows()[1].children.map(text),
+  head: $('sessions-head').children.map(text), tab: bar().pop()}));
+""")
+        self.assertEqual(output['col0'], ['Blocked (1)', 'bl', 'In Progress (4)', 'ip-build', 'empty', 'ip-support', 'ip-lead',
+                                          'Pending Review (1)', 'pr1', 'Merged to Master (1)', 'mm'])
+        self.assertEqual(output['row'], ['ip-build', 'Build', 'High', '3', 'Samad', 'No session'])
+        self.assertEqual(output['head'], ['Ticket', 'Work type', 'Priority', 'Days open', 'Waiting on', 'Session'])
+        self.assertEqual(output['tab'], ['Standup 7', 'true', ''])
 
     def test_support_tab_groups_by_kind_with_new_first_and_oldest_first(self):
         output = run_page_js(self.TICKET_FIXTURE + """

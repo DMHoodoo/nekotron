@@ -106,7 +106,7 @@ input[type=checkbox] { width: auto; }
     <section id="needs" aria-label="Needs you" hidden></section>
     <div id="worktype" role="group" aria-label="Work type"></div>
     <table id="sessions" aria-label="Tickets">
-      <thead><tr><th>Next</th><th>Ticket</th><th>Section</th><th>Session</th><th>PR</th><th>Last</th><th></th></tr></thead>
+      <thead><tr id="sessions-head"></tr></thead>
       <tbody id="sessions-body"></tbody>
     </table>
     <p id="sessions-empty" class="muted" hidden>No open tickets in this tab.</p>
@@ -328,6 +328,9 @@ function closeRail() {
   render();
 }
 const WORK_TYPES = ['Build', 'Support', 'Maintain', 'Lead'];
+const HEAD = ['Next', 'Ticket', 'Section', 'Session', 'PR', 'Last', ''];
+const STANDUP_HEAD = ['Ticket', 'Work type', 'Priority', 'Days open', 'Waiting on', 'Session'];
+const STANDUP_SECTIONS = ['Blocked', 'In Progress', 'Pending Review', 'Merged to Master'];
 const WAITING = ['Reply', 'Close out', 'Stalled'];
 const KIND_ORDER = ['New', 'Pay', 'Handoff booking', 'Lead & data', 'Access', 'Other'];
 const SECTION_NAMES = ['Backlog', 'New', 'Blocked', 'Assigned', 'In Progress', 'Pending Review', 'Merged to Master', 'Closed'];
@@ -338,10 +341,11 @@ function ticketMatches(ticket, query) {
 }
 function sessionNodes() { return snapshot.nodes.filter(node => node.kind !== 'subagent'); }
 function ticketRows() { return (snapshot.tickets || []).filter(ticket => ticketMatches(ticket, searchQuery)); }
+function inStandup(row) { return !row.completed && STANDUP_SECTIONS.includes(row.section); }
 function tabStats(rows) {
   const stats = {};
-  for (const name of [...WORK_TYPES, 'Not set', 'All']) {
-    const own = name === 'All' ? rows : rows.filter(row => row.tab === name);
+  for (const name of [...WORK_TYPES, 'Not set', 'All', 'Standup']) {
+    const own = name === 'All' ? rows : name === 'Standup' ? rows.filter(inStandup) : rows.filter(row => row.tab === name);
     stats[name] = {count: own.length, need: own.filter(row => WAITING.includes(row.next)).length,
       fresh: name === 'Support' ? own.filter(row => row.kind === 'New').length : 0};
   }
@@ -352,7 +356,7 @@ function tabLabel(name, stat) {
 }
 function renderWorkTypes(rows) {
   const stats = tabStats(rows);
-  $('worktype').replaceChildren(...[...WORK_TYPES, 'All', ...(stats['Not set'].count ? ['Not set'] : [])].map(name => {
+  $('worktype').replaceChildren(...[...WORK_TYPES, 'All', ...(stats['Not set'].count ? ['Not set'] : []), 'Standup'].map(name => {
     const stat = stats[name], value = name === 'All' ? '' : name;
     const tab = html('button', tabLabel(name, stat), stat.need || stat.fresh ? 'amber' : '');
     tab.setAttribute('type', 'button');
@@ -455,7 +459,27 @@ function ticketRow(ticket) {
     html('td', ticket.last == null ? '' : `${age(ticket.last)} ago`), rowActions(ticket));
   return tr;
 }
+function standupRow(ticket) {
+  const node = nodes.get(ticket.sessions[0]?.id), tr = html('tr', undefined, 'row'), name = html('td');
+  name.append(link(ticket.name || ticket.gid, ticket.url));
+  tr.append(name, html('td', ticket.work_type || ''), html('td', ticket.priority || ''),
+    html('td', ticket.days_open == null ? '' : String(ticket.days_open)), html('td', ticket.waiting_on || ''),
+    html('td', node ? node.state : 'No session', node && node.state === 'attention' ? 'amber' : 'muted'));
+  return tr;
+}
+function standupRows(rows) {
+  return STANDUP_SECTIONS.flatMap(section => {
+    const own = rows.filter(row => row.section === section)
+      .sort((a, b) => WORK_TYPES.indexOf(a.work_type) - WORK_TYPES.indexOf(b.work_type));
+    if (!own.length) return [];
+    const heading = html('tr', undefined, 'group-heading'), cell = html('td', `${section} (${own.length})`);
+    cell.setAttribute('colspan', '6');
+    heading.append(cell);
+    return [heading, ...own.map(standupRow)];
+  });
+}
 function groupedRows(rows) {
+  if (workType === 'Standup') return standupRows(rows);
   const support = workType === 'Support', groups = new Map();
   const key = row => support ? row.kind : row.initiative || 'No initiative';
   for (const row of rows) groups.set(key(row), [...(groups.get(key(row)) || []), row]);
@@ -473,7 +497,7 @@ function groupedRows(rows) {
 function renderTable() {
   const all = ticketRows(), ticketless = ticketlessNodes(), loading = snapshot.tickets_loading || 0;
   const active = searchQuery ? all : all.filter(ticket => ticket.section !== 'Backlog');
-  const inTab = ticket => !workType || ticket.tab === workType;
+  const inTab = ticket => !workType || (workType === 'Standup' ? inStandup(ticket) : ticket.tab === workType);
   const backlog = searchQuery ? [] : all.filter(ticket => ticket.section === 'Backlog' && inTab(ticket));
   const rows = [...active.filter(inTab), ...(showBacklog ? backlog : [])];
   const signature = JSON.stringify([rows, tabStats(active), workType, backlog.length, showBacklog, loading,
@@ -481,6 +505,7 @@ function renderTable() {
   if (signature === tableSignature) return;
   tableSignature = signature;
   renderWorkTypes(active);
+  $('sessions-head').replaceChildren(...(workType === 'Standup' ? STANDUP_HEAD : HEAD).map(name => html('th', name)));
   $('sessions-body').replaceChildren(...groupedRows(rows));
   $('sessions-empty').hidden = rows.length > 0 || loading > 0;
   $('tickets-loading').hidden = !loading;

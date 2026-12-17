@@ -92,6 +92,15 @@ class AsanaClientTest(ClientCase):
         self.assertIn('completed_since=', opener.calls[0][1])
         self.assertNotIn('completed_since=now', opener.calls[0][1])
 
+    def test_tickets_read_priority_waiting_on_and_days_open(self):
+        mine = task('1', 'mine')
+        mine['custom_fields'] += [{'gid': '1205933073583868', 'enum_value': {'name': 'High'}},
+                                  {'gid': '1221629319079618', 'enum_value': {'name': 'Samad'}},
+                                  {'gid': '1221629457630709', 'number_value': 4}]
+        rows = self.client(Opener(body={'data': [mine, task('2', 'bare')]})).tickets()
+        self.assertEqual([(r['priority'], r['waiting_on'], r['days_open']) for r in rows],
+                         [('High', 'Samad', 4), (None, None, None)])
+
     def test_tickets_follow_next_page_and_return_none_on_failure_or_no_token(self):
         class Paged(Opener):
             def open(self, request, timeout=None):

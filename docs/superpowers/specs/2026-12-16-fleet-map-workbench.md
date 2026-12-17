@@ -81,6 +81,11 @@ QUOTING (3)
     A section move writes to each board that holds the task. The write guard accepts a task in either board.
     Transcript links to either project count as tickets.
 
+13. **Standup tab.** The last tab shows Hassan's open tickets in Blocked, In Progress, Pending Review and Merged to Master, in that order.
+    Inside a section, rows sort by Work type (Build, Support, Maintain, Lead). Columns: ticket, Work type, Priority, Days open,
+    Waiting on, and the state of the linked session. Days open is the FDE field, else whole days since the ticket was created.
+    The board only reads the three fields. It writes nothing new.
+
 ## Slices
 
 1. **Slice 1:** Decisions 1–10. The memory chip shows only if it exists in the old code; otherwise it is slice 2.

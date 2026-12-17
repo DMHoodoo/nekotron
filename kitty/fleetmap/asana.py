@@ -24,10 +24,13 @@ FDE_SECTIONS = {'Backlog': '1221602258379858', 'New': '1221602256847736',
                 'Merged to Master': '1221602382472146', 'Closed': '1221602258948231'}
 # Section lists by project; FDE first, so its section wins for a task in both.
 BOARDS = {FDE_PROJECT: FDE_SECTIONS, PROJECT: SECTIONS}
+PRIORITY_FIELD = '1205933073583868'
+DAYS_OPEN_FIELD = '1221629457630709'
+WAITING_ON_FIELD = '1221629319079618'
 WORK_TYPES = {'Build': '1221597216125505', 'Support': '1221597216125506',
               'Maintain': '1221597123919809', 'Lead': '1221597123919810'}
 FIELDS = ('name,permalink_url,created_at,completed,assignee.gid,memberships.project.gid,'
-          'memberships.section.name,custom_fields.gid,custom_fields.enum_value.name')
+          'memberships.section.name,custom_fields.gid,custom_fields.enum_value.name,custom_fields.number_value')
 PAGES = 30
 HIT_TTL, MISS_TTL, TIMEOUT = 300, 60, 5
 
@@ -94,6 +97,9 @@ class AsanaClient:
             found = next((f for f in task.get('custom_fields') or [] if f.get('gid') == field), None) or {}
             return (found.get('enum_value') or {}).get('name')
 
+        def number(task, field):
+            return next((f.get('number_value') for f in task.get('custom_fields') or [] if f.get('gid') == field), None)
+
         def load(token):
             if me is None:
                 raise AsanaError('unknown token owner')
@@ -117,7 +123,9 @@ class AsanaClient:
                                          'initiative': enum(task, FDE_INITIATIVE_FIELD) or enum(task, INITIATIVE_FIELD),
                                          'work_type': work_type, 'section': section,
                                          'completed': bool(task.get('completed')),
-                                         'assignee': assignee, 'created_at': task.get('created_at')})
+                                         'assignee': assignee, 'created_at': task.get('created_at'),
+                                         'priority': enum(task, PRIORITY_FIELD), 'waiting_on': enum(task, WAITING_ON_FIELD),
+                                         'days_open': number(task, DAYS_OPEN_FIELD)})
                     url = (page.get('next_page') or {}).get('uri')
                     if not url:
                         break
