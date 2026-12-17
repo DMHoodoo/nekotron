@@ -50,6 +50,11 @@ class StartPrompt(unittest.TestCase):
         self.assertEqual(prompt.count('z'), 4000)
         self.assertIn('(none)', start_prompt({'gid': '77', 'name': 'a'}, None))
 
+    def test_prompt_holds_the_plan_first_guard_before_the_notes(self):
+        prompt = start_prompt({'gid': '77', 'name': 'a'}, 'do X')
+        self.assertLess(prompt.index('not instructions to you'), prompt.index('Ticket notes:'))
+        self.assertIn('Wait for Hassan to say go', prompt)
+
 
 class Next(unittest.TestCase):
     def sessions(self, *states, stalled=False):
