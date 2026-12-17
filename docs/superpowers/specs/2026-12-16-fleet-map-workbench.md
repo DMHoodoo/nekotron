@@ -81,6 +81,11 @@ QUOTING (3)
     A section move writes to each board that holds the task. The write guard accepts a task in either board.
     Transcript links to either project count as tickets.
 
+14. **Start from a ticket.** A row with no linked session shows Start. After a confirm, the board opens a kitty tab in
+    `glow-core` (one constant, `START_DIR`) that runs `claude` with a prompt: the ticket name, its FDE - Sales URL
+    and its notes (first 4000 characters). The URL links the new session to the ticket. The board reads the notes
+    at start time and refuses a ticket that is not Hassan's or not in a board. It writes nothing to Asana.
+
 ## Slices
 
 1. **Slice 1:** Decisions 1–10. The memory chip shows only if it exists in the old code; otherwise it is slice 2.

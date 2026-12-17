@@ -137,15 +137,15 @@ class AsanaClient:
         with self.opener.open(request, timeout=TIMEOUT) as response:
             return json.load(response)
 
-    def _write(self, gid, build, unassigned_ok):
-        """Refuse a task outside both boards or assigned to someone else, then send build(boards)."""
+    def _guard(self, gid, unassigned_ok, fields=''):
+        """Refuse a task outside both boards or assigned to someone else; return the token, the boards and the task."""
         token, me = _token(self.env_path), self.me()
         if not token or me is None:
             raise AsanaError('No Asana token')
         if not str(gid).isdigit():
             raise AsanaError('Bad task id')
         task = self._get(f'https://app.asana.com/api/1.0/tasks/{gid}'
-                         '?opt_fields=assignee.gid,memberships.project.gid', token)['data']
+                         f'?opt_fields=assignee.gid,memberships.project.gid{fields}', token)['data']
         boards = [gid for gid in BOARDS if gid in
                   {(m.get('project') or {}).get('gid') for m in task.get('memberships') or []}]
         if not boards:
@@ -153,6 +153,18 @@ class AsanaClient:
         assignee = (task.get('assignee') or {}).get('gid')
         if assignee != me and not (assignee is None and unassigned_ok):
             raise AsanaError('The task is assigned to someone else' if assignee else 'The task has no assignee')
+        return token, boards, task
+
+    def notes(self, gid):
+        """The notes of one of Hassan's tickets. Read only; the same guard as a write."""
+        try:
+            return self._guard(gid, False, ',notes')[2].get('notes') or ''
+        except OSError as error:
+            raise AsanaError(f'Asana read failed: {error}') from error
+
+    def _write(self, gid, build, unassigned_ok):
+        """Guard the task, then send build(boards)."""
+        token, boards, _ = self._guard(gid, unassigned_ok)
         try:
             for method, path, body in build(boards):
                 self._send(method, path, body, token)

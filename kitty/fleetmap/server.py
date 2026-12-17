@@ -11,11 +11,12 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from .actions import ActionError, Actions
+from .actions import START_DIR, ActionError, Actions
 from .clusters import CONFIG_PATH, load, move, promote, save_assign, update_stage
 from .model import Collector
 from .orca import OrcaClient
 from .projection import STAGES
+from .tickets import start_prompt
 from .providers import providers_from_config
 
 PAGE = Path(__file__).with_name('page.html')
@@ -129,8 +130,22 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception as error:
                 result = {'ok': False, 'error': str(error)}
             self._json(result)
+        elif self.route.path == '/api/confirm-start':
+            try:
+                ticket = self._startable(self.query.get('gid', [''])[0])
+                result = {'text': f'Open a new kitty tab running Claude in {START_DIR} for "{ticket["name"]}".',
+                          'token': fleet.confirm_destination(('start', ticket['gid']))}
+            except Exception as error:
+                result = {'ok': False, 'error': str(error)}
+            self._json(result)
         else:
             self._json({'ok': False, 'error': 'Not found'}, status=404)
+
+    def _startable(self, gid):
+        ticket = self._ticket(gid)
+        if ticket['sessions']:
+            raise ValueError('The ticket already has a session')
+        return ticket
 
     def _write_ticket(self, body):
         """The four Asana writes, composed. A failed write stops the rest and closes no session."""
@@ -146,6 +161,10 @@ class _Handler(BaseHTTPRequestHandler):
             asana.assign(gid, unassigned_ok=True)
             asana.set_work_type(gid, 'Support', unassigned_ok=True)
             asana.move(gid, 'Assigned', unassigned_ok=True)
+        elif op == 'start':
+            ticket = self._startable(gid)
+            fleet.validate_destination(body.get('token'), ('start', gid))
+            fleet.actions.start_claude(ticket['name'], start_prompt(ticket, asana.notes(gid)))
         elif op == 'close':
             nodes = self._linked(self._ticket(gid)) if self._known(gid) else []
             tokens = body.get('tokens') if isinstance(body.get('tokens'), dict) else {}
@@ -292,8 +311,10 @@ class FleetMapServer:
         self._snapshot_ready = threading.Event()
 
     def confirm(self, node):
+        return self.confirm_destination(Actions.destination(node))
+
+    def confirm_destination(self, destination):
         now = time.monotonic()
-        destination = Actions.destination(node)
         token = secrets.token_urlsafe(32)
         with self._confirm_lock:
             self._confirmations = {key: value for key, value in self._confirmations.items()
@@ -302,12 +323,15 @@ class FleetMapServer:
         return token
 
     def validate_confirmation(self, token, node):
-        with self._confirm_lock:
-            stored = self._confirmations.pop(token, None) if isinstance(token, str) else None
         try:
             destination = Actions.destination(node)
         except ActionError:
             destination = None
+        self.validate_destination(token, destination)
+
+    def validate_destination(self, token, destination):
+        with self._confirm_lock:
+            stored = self._confirmations.pop(token, None) if isinstance(token, str) else None
         if (stored is None or time.monotonic() - stored[0] > 300
                 or stored[1] != destination):
             raise ValueError('destination changed, confirm again')
