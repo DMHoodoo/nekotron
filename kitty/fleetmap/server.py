@@ -11,12 +11,12 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from .actions import START_DIR, ActionError, Actions
+from .actions import ActionError, Actions
 from .clusters import CONFIG_PATH, load, move, promote, save_assign, update_stage
 from .model import Collector
 from .orca import OrcaClient
 from .projection import STAGES
-from .tickets import start_prompt
+from .tickets import start_dir, start_prompt
 from .providers import providers_from_config
 
 PAGE = Path(__file__).with_name('page.html')
@@ -133,7 +133,8 @@ class _Handler(BaseHTTPRequestHandler):
         elif self.route.path == '/api/confirm-start':
             try:
                 ticket = self._startable(self.query.get('gid', [''])[0])
-                result = {'text': f'Open a new kitty tab running Claude in {START_DIR} for "{ticket["name"]}".',
+                where = start_dir(fleet.collector.asana.notes(ticket['gid']))
+                result = {'text': f'Open a new kitty tab running Claude in {where} for "{ticket["name"]}".',
                           'token': fleet.confirm_destination(('start', ticket['gid']))}
             except Exception as error:
                 result = {'ok': False, 'error': str(error)}
@@ -164,7 +165,8 @@ class _Handler(BaseHTTPRequestHandler):
         elif op == 'start':
             ticket = self._startable(gid)
             fleet.validate_destination(body.get('token'), ('start', gid))
-            fleet.actions.start_claude(ticket['name'], start_prompt(ticket, asana.notes(gid)))
+            notes = asana.notes(gid)
+            fleet.actions.start_claude(ticket['name'], start_prompt(ticket, notes), start_dir(notes))
         elif op == 'close':
             nodes = self._linked(self._ticket(gid)) if self._known(gid) else []
             tokens = body.get('tokens') if isinstance(body.get('tokens'), dict) else {}

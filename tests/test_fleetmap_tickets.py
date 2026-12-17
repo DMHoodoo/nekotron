@@ -3,12 +3,15 @@ from __future__ import annotations
 """Ticket row rules: Support kind, Work type tab and the Next action."""
 from pathlib import Path
 from datetime import datetime, timezone
+import os
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'kitty'))
-from fleetmap.tickets import days_open, next_action, next_rank, start_prompt, support_kind, tab_of
+from fleetmap.tickets import days_open, next_action, next_rank, start_dir, start_prompt, support_kind, tab_of
 
 
 class SupportKind(unittest.TestCase):
@@ -49,6 +52,13 @@ class StartPrompt(unittest.TestCase):
         self.assertTrue(prompt.startswith('Work on this ticket: Fix it\nhttps://app.asana.com/0/1221602195624880/77\n'))
         self.assertEqual(prompt.count('z'), 4000)
         self.assertIn('(none)', start_prompt({'gid': '77', 'name': 'a'}, None))
+
+    def test_start_dir_takes_a_repo_line_naming_a_workspace_folder_else_glow_core(self):
+        with tempfile.TemporaryDirectory() as ws, patch('fleetmap.tickets.START_WORKSPACE', ws):
+            os.mkdir(os.path.join(ws, 'glow-design-studio'))
+            self.assertEqual(start_dir('Goal\nRepo: glow-design-studio\n'), os.path.join(ws, 'glow-design-studio'))
+            for notes in (None, 'Repo: missing', 'Repo: ../etc', 'Repo: ..', 'see Repo: glow-design-studio'):
+                self.assertEqual(start_dir(notes), os.path.join(ws, 'glow-core'), notes)
 
     def test_prompt_holds_the_plan_first_guard_before_the_notes(self):
         prompt = start_prompt({'gid': '77', 'name': 'a'}, 'do X')
