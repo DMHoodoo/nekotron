@@ -16,7 +16,7 @@ from .clusters import CONFIG_PATH, load, move, promote, save_assign, update_stag
 from .model import Collector
 from .orca import OrcaClient
 from .projection import STAGES
-from .tickets import CHIEF_BRIEF, CHIEF_TAKE, CHIEF_TITLE, chief_node, followup_prompt, kit_items, start_dir, start_prompt
+from .tickets import CHIEF_BRIEF, CHIEF_TAKE, CHIEF_TITLE, chief_node, followup_prompt, kit_card, kit_items, start_dir, start_prompt
 from .providers import providers_from_config
 
 
@@ -114,7 +114,7 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 self._respond(page, 'text/html; charset=utf-8')
         elif self.route.path == '/api/state':
-            self._json(dict(fleet._snapshot_copy(), poll_seconds=fleet.poll_seconds))
+            self._json(dict(fleet._snapshot_copy(), poll_seconds=fleet.poll_seconds, kit=kit_card()))
         elif self.route.path == '/api/confirm':
             try:
                 node = self._node(self.query.get('node', [''])[0])
