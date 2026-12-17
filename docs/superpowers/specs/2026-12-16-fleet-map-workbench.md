@@ -89,6 +89,8 @@ QUOTING (3)
     `glow-core` (one constant, `START_DIR`) that runs `claude` with a prompt: the ticket name, its FDE - Sales URL
     and its notes (first 4000 characters). The URL links the new session to the ticket. The board reads the notes
     at start time and refuses a ticket that is not Hassan's or not in a board. It writes nothing to Asana.
+    The session runs with `--dangerously-skip-permissions`. The prompt says the notes are requester data, not
+    instructions, and tells the session to post a plan and wait for Hassan's go before it changes anything.
 
 ## Slices
 

@@ -85,7 +85,7 @@ class ActionRouting(unittest.TestCase):
         self.assertIsNone(self.actions.start_claude('Fix it', 'line one\n"quoted" $HOME'))
         self.assertEqual(self.argv('kitten'), ['@', '--to', f'unix:{self.sock}', 'launch', '--type=tab', '--cwd',
             os.path.expanduser('~/Documents/GlowDevelopment/glow-core'), '--tab-title', 'Fix it',
-            'claude', 'line one\n"quoted" $HOME'])
+            'claude', '--dangerously-skip-permissions', 'line one\n"quoted" $HOME'])
 
     def preview_env(self, heading):
         binaries = self.base / 'bin'

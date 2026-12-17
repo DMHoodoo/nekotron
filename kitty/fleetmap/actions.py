@@ -159,7 +159,8 @@ class Actions:
                     os.path.expanduser('~/bin/md-preview'), os.fspath(path))
 
     def start_claude(self, title, prompt) -> None:
-        self._kitty('launch', '--type=tab', '--cwd', START_DIR, '--tab-title', title, 'claude', prompt)
+        self._kitty('launch', '--type=tab', '--cwd', START_DIR, '--tab-title', title,
+                    'claude', '--dangerously-skip-permissions', prompt)
 
     def close(self, node) -> None:
         route, target = self._target(node)
