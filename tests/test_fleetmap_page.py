@@ -189,7 +189,7 @@ console.log(JSON.stringify(dataRows().map(row => [cell(row, 1), buttons(row)])))
 """)
         self.assertEqual(output, [
             ['working', ['Alpha session', 'Open', 'Send']], ['stalled', ['Alpha session', 'Open', 'Send', 'Peek']],
-            ['done', ['Alpha session', 'Open', 'Send', 'Close out']], ['new', ['Take', 'Close']],
+            ['done', ['Alpha session', 'Open', 'Send', 'Close out']], ['new', ['Start', 'Take', 'Close']],
             ['merged new', ['Close out', 'Take']]])
 
     def test_section_and_work_type_lists_post_and_a_failure_shows_on_the_row_only(self):
@@ -326,10 +326,32 @@ console.log(JSON.stringify([shown, $('rejected-status').hidden]));
         self.assertIn('unreadable', shown[1])
         self.assertTrue(hidden)
 
+    def test_start_asks_to_confirm_then_posts_the_token_and_only_shows_on_rows_without_a_session(self):
+        output = self.run_async("""
+$('overlay').showModal = () => { $('overlay').open = true; };
+$('overlay').close = () => { $('overlay').open = false; };
+$('send-text').focus = () => {}; $('cancel-overlay').focus = () => {};
+request = async (path, body) => { requests.push([path, body]); return {ok: true, token: 'st', text: 'Start text'}; };
+load([mk('a', 'working')]);
+snapshot.tickets = [t('fresh', {next: 'Start', sessions: []}), t('busy')];
+render();
+const names = name => buttons(dataRows().find(row => cell(row, 1) === name));
+const before = [names('fresh').includes('Start'), names('busy').includes('Start')];
+descendants(dataRows().find(row => cell(row, 1) === 'fresh')).find(el => el.tagName === 'button' && text(el) === 'Start').click();
+await new Promise(done => setTimeout(done, 10));
+const asked = [requests.slice(), $('overlay-text').textContent, $('overlay-title').textContent];
+$('confirm-close').click();
+await new Promise(done => setTimeout(done, 10));
+console.log(JSON.stringify({before, asked, requests}));
+""")
+        self.assertEqual(output['before'], [True, False])
+        self.assertEqual(output['asked'], [[['/api/confirm-start?gid=fresh', None]], 'Start text', 'Start: fresh?'])
+        self.assertEqual(output['requests'][1], ['/api/ticket', {'gid': 'fresh', 'op': 'start', 'token': 'st'}])
+
     def test_page_references_every_endpoint_and_encoding(self):
         html = (ROOT / "kitty/fleetmap/page.html").read_text()
         for value in ["/api/state", "/api/action", "/api/assign", "/api/confirm",
-                      "/api/promote", "/api/move", "/api/open-plan", "/api/ticket", "/api/confirm-ticket",
+                      "/api/promote", "/api/move", "/api/open-plan", "/api/ticket", "/api/confirm-ticket", "/api/confirm-start",
                       "Decision", "X-Fleet-Key", "visibilitychange", "Legend", "subagents_shown"]:
             self.assertIn(value, html)
         self.assertNotIn("<script src=", html)

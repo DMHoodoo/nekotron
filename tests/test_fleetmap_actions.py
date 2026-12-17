@@ -81,6 +81,12 @@ class ActionRouting(unittest.TestCase):
             with self.assertRaises(ActionError):
                 self.actions.open_plan(path)
 
+    def test_start_claude_opens_a_tab_in_glow_core_with_the_prompt_as_one_argument(self):
+        self.assertIsNone(self.actions.start_claude('Fix it', 'line one\n"quoted" $HOME'))
+        self.assertEqual(self.argv('kitten'), ['@', '--to', f'unix:{self.sock}', 'launch', '--type=tab', '--cwd',
+            os.path.expanduser('~/Documents/GlowDevelopment/glow-core'), '--tab-title', 'Fix it',
+            'claude', 'line one\n"quoted" $HOME'])
+
     def preview_env(self, heading):
         binaries = self.base / 'bin'
         binaries.mkdir(exist_ok=True)

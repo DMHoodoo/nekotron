@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'kitty'))
-from fleetmap.tickets import next_action, next_rank, support_kind, tab_of
+from fleetmap.tickets import next_action, start_prompt, next_rank, support_kind, tab_of
 
 
 class SupportKind(unittest.TestCase):
@@ -31,6 +31,14 @@ class Tab(unittest.TestCase):
         self.assertEqual(tab_of({'work_type': None, 'section': 'Assigned', 'assignee': None}), 'Support')
         self.assertEqual(tab_of({'work_type': None, 'section': 'Assigned', 'assignee': 'ME'}), 'Not set')
         self.assertEqual(tab_of({'work_type': None}), 'Not set')
+
+
+class StartPrompt(unittest.TestCase):
+    def test_prompt_holds_name_fde_url_and_notes_cut_to_4000(self):
+        prompt = start_prompt({'gid': '77', 'name': 'Fix it'}, 'z' * 5000)
+        self.assertTrue(prompt.startswith('Work on this ticket: Fix it\nhttps://app.asana.com/0/1221602195624880/77\n'))
+        self.assertEqual(prompt.count('z'), 4000)
+        self.assertIn('(none)', start_prompt({'gid': '77', 'name': 'a'}, None))
 
 
 class Next(unittest.TestCase):
