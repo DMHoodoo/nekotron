@@ -2,12 +2,13 @@ from __future__ import annotations
 
 """Ticket row rules: Support kind, Work type tab and the Next action."""
 from pathlib import Path
+from datetime import datetime, timezone
 import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'kitty'))
-from fleetmap.tickets import next_action, start_prompt, next_rank, support_kind, tab_of
+from fleetmap.tickets import days_open, next_action, next_rank, start_prompt, support_kind, tab_of
 
 
 class SupportKind(unittest.TestCase):
@@ -31,6 +32,15 @@ class Tab(unittest.TestCase):
         self.assertEqual(tab_of({'work_type': None, 'section': 'Assigned', 'assignee': None}), 'Support')
         self.assertEqual(tab_of({'work_type': None, 'section': 'Assigned', 'assignee': 'ME'}), 'Not set')
         self.assertEqual(tab_of({'work_type': None}), 'Not set')
+
+
+class DaysOpen(unittest.TestCase):
+    now = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
+
+    def test_field_wins_else_days_since_created_else_none(self):
+        self.assertEqual(days_open({'days_open': 0, 'created_at': '2026-12-01T00:00:00Z'}, self.now), 0)
+        self.assertEqual(days_open({'days_open': None, 'created_at': '2026-12-10T00:00:00Z'}, self.now), 7)
+        self.assertIsNone(days_open({'days_open': None}, self.now))
 
 
 class StartPrompt(unittest.TestCase):

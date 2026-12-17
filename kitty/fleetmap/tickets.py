@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 """Ticket row rules: Support kind, Work type tab and the Next action."""
+from datetime import datetime, timezone
 import re
 
 # First match wins; case-insensitive on the ticket name.
@@ -49,6 +50,17 @@ def next_action(ticket, nodes):
 
 def next_rank(action):
     return NEXT_ORDER.index(action) if action in NEXT_ORDER else len(NEXT_ORDER)
+
+
+def days_open(ticket, now=None):
+    """The Days open field, else whole days since the ticket was created; None when neither is known."""
+    if ticket.get('days_open') is not None:
+        return ticket['days_open']
+    try:
+        created = datetime.fromisoformat(ticket['created_at'].replace('Z', '+00:00'))
+    except (KeyError, AttributeError, ValueError):
+        return None
+    return ((now or datetime.now(timezone.utc)) - created).days
 
 
 START_NOTES_LIMIT = 4000

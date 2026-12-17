@@ -81,6 +81,10 @@ QUOTING (3)
     A section move writes to each board that holds the task. The write guard accepts a task in either board.
     Transcript links to either project count as tickets.
 
+13. **Standup tab.** The last tab shows Hassan's open tickets in Blocked, In Progress, Pending Review and Merged to Master, in that order.
+    Inside a section, rows sort by Work type (Build, Support, Maintain, Lead). Columns: ticket, Work type, Priority, Days open,
+    Waiting on, and the state of the linked session. Days open is the FDE field, else whole days since the ticket was created.
+    The board only reads the three fields. It writes nothing new.
 14. **Start from a ticket.** A row with no linked session shows Start. After a confirm, the board opens a kitty tab in
     `glow-core` (one constant, `START_DIR`) that runs `claude` with a prompt: the ticket name, its FDE - Sales URL
     and its notes (first 4000 characters). The URL links the new session to the ticket. The board reads the notes
