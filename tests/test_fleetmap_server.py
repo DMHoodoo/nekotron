@@ -392,7 +392,7 @@ class FleetMapHTTP(unittest.TestCase):
                 dict({'gid': '9', 'name': 'Fix it', 'sessions': []}, **extra),
                 {'gid': '10', 'name': 'Has one', 'sessions': [{'id': 'x', 'title': 'X'}]}]}
         self.actions.start_calls = []
-        self.actions.start_claude = lambda title, prompt: self.actions.start_calls.append((title, prompt))
+        self.actions.start_claude = lambda title, prompt, cwd: self.actions.start_calls.append((title, prompt))
 
     def test_start_needs_a_confirm_token_and_launches_claude_with_the_ticket_prompt(self):
         self.start_state()
@@ -414,12 +414,10 @@ class FleetMapHTTP(unittest.TestCase):
         self.asana(assignee={'gid': 'OTHER'})
         self.assertFalse(self.json_request('/api/confirm-start?gid=10')['ok'])
         self.assertFalse(self.json_request('/api/confirm-start?gid=404')['ok'])
-        token = self.json_request('/api/confirm-start?gid=9')['token']
-        self.assertEqual(self.ticket_post(gid='9', op='start', token=token),
+        self.assertEqual(self.json_request('/api/confirm-start?gid=9'),
                          {'ok': False, 'error': 'The task is assigned to someone else'})
         self.asana(memberships=[{'project': {'gid': '5'}}])
-        token = self.json_request('/api/confirm-start?gid=9')['token']
-        self.assertEqual(self.ticket_post(gid='9', op='start', token=token),
+        self.assertEqual(self.json_request('/api/confirm-start?gid=9'),
                          {'ok': False, 'error': 'The task is not in Ticket Triage or FDE - Sales'})
         self.assertEqual(self.actions.start_calls, [])
 

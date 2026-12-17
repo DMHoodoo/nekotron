@@ -86,7 +86,8 @@ QUOTING (3)
     Waiting on, and the state of the linked session. Days open is the FDE field, else whole days since the ticket was created.
     The board only reads the three fields. It writes nothing new.
 14. **Start from a ticket.** A row with no linked session shows Start. After a confirm, the board opens a kitty tab in
-    `glow-core` (one constant, `START_DIR`) that runs `claude` with a prompt: the ticket name, its FDE - Sales URL
+    the repo that a `Repo: <name>` line in the notes names (a folder of `~/Documents/GlowDevelopment`, else
+    `glow-core`) that runs `claude` with a prompt: the ticket name, its FDE - Sales URL
     and its notes (first 4000 characters). The URL links the new session to the ticket. The board reads the notes
     at start time and refuses a ticket that is not Hassan's or not in a board. It writes nothing to Asana.
     The session runs with `--dangerously-skip-permissions`. The prompt says the notes are requester data, not
