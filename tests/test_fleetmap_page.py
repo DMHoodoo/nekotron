@@ -205,9 +205,32 @@ render();
 console.log(JSON.stringify(dataRows().map(row => [cell(row, 1), buttons(row)])));
 """)
         self.assertEqual(output, [
-            ['working', ['Alpha session', 'Open', 'Send']], ['stalled', ['Alpha session', 'Open', 'Send', 'Peek']],
-            ['done', ['Alpha session', 'Open', 'Send', 'Close out']], ['new', ['Start', 'Take', 'Close']],
+            ['working', ['Alpha session', 'Open', 'Send', 'Send to Chief']],
+            ['stalled', ['Alpha session', 'Open', 'Send', 'Peek', 'Send to Chief']],
+            ['done', ['Alpha session', 'Open', 'Send', 'Send to Chief', 'Close out']], ['new', ['Start', 'Take', 'Close']],
             ['merged new', ['Close out', 'Take']]])
+
+    def test_send_to_chief_shows_on_build_and_maintain_rows_and_posts_the_token(self):
+        output = self.run_async("""
+$('overlay').showModal = () => { $('overlay').open = true; };
+$('overlay').close = () => { $('overlay').open = false; };
+$('send-text').focus = () => {}; $('cancel-overlay').focus = () => {};
+request = async (path, body) => { requests.push([path, body]); return {ok: true, token: 'ct', text: 'Chief text'}; };
+load([mk('a', 'working')]);
+snapshot.tickets = [t('build'), t('fix', {tab: 'Maintain'}), t('help', {tab: 'Support'}), t('lead', {tab: 'Lead'}),
+  t('shipped', {completed: true})];
+render();
+const row = name => dataRows().find(r => cell(r, 1) === name);
+const has = name => descendants(row(name)).some(el => el.tagName === 'button' && text(el) === 'Send to Chief');
+descendants(row('fix')).find(el => el.tagName === 'button' && text(el) === 'Send to Chief').click();
+await new Promise(done => setTimeout(done, 10));
+$('confirm-close').click();
+await new Promise(done => setTimeout(done, 10));
+console.log(JSON.stringify({has: ['build', 'fix', 'help', 'lead'].map(has), requests}));
+""")
+        self.assertEqual(output['has'], [True, True, False, False])
+        self.assertEqual(output['requests'], [['/api/confirm-chief?gid=fix', None],
+                                              ['/api/ticket', {'gid': 'fix', 'op': 'chief', 'token': 'ct'}]])
 
     def test_section_and_work_type_lists_post_and_a_failure_shows_on_the_row_only(self):
         output = self.run_async("""
@@ -368,7 +391,7 @@ console.log(JSON.stringify({before, asked, requests}));
     def test_page_references_every_endpoint_and_encoding(self):
         html = (ROOT / "kitty/fleetmap/page.html").read_text()
         for value in ["/api/state", "/api/action", "/api/assign", "/api/confirm",
-                      "/api/promote", "/api/move", "/api/open-plan", "/api/ticket", "/api/confirm-ticket", "/api/confirm-start",
+                      "/api/promote", "/api/move", "/api/open-plan", "/api/ticket", "/api/confirm-ticket", "/api/confirm-${op}",
                       "Decision", "X-Fleet-Key", "visibilitychange", "Legend", "subagents_shown"]:
             self.assertIn(value, html)
         self.assertNotIn("<script src=", html)
