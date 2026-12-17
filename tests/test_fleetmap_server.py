@@ -421,6 +421,36 @@ class FleetMapHTTP(unittest.TestCase):
                          {'ok': False, 'error': 'The task is not in Ticket Triage or FDE - Sales'})
         self.assertEqual(self.actions.start_calls, [])
 
+    def test_followup_needs_a_token_and_opens_claude_with_kits_record(self):
+        self.start_state(tab='Support')
+        self.asana(notes='Do the thing')
+        ledger = self.base / 'ledger.jsonl'
+        ledger.write_text(json.dumps({'thread_ts': '1.2', 'channel': 'C9', 'lead_id': 'L', 'type': 't',
+                                      'status': 'open', 'note': 'asana:9'}) + '\n', encoding='utf-8')
+        with patch.dict(os.environ, {'HELP_DESK_LEDGER': str(ledger)}):
+            self.assertFalse(self.ticket_post(gid='9', op='followup')['ok'])
+            self.assertEqual(self.actions.start_calls, [])
+            confirmation = self.json_request('/api/confirm-followup?gid=9')
+            self.assertIn('"Fix it"', confirmation['text'])
+            self.assertEqual(self.ticket_post(gid='9', op='followup', token=confirmation['token']), {'ok': True})
+            self.assertFalse(self.ticket_post(gid='9', op='followup', token=confirmation['token'])['ok'])
+        [(title, prompt)] = self.actions.start_calls
+        self.assertEqual(title, 'Fix it')
+        self.assertIn('Do the thing', prompt)
+        self.assertIn("Kit's record:", prompt)
+        self.assertIn('"thread_ts": "1.2"', prompt)
+
+    def test_followup_works_with_linked_sessions_and_refuses_a_non_support_ticket(self):
+        self.start_state(tab='Build')
+        self.asana()
+        self.assertEqual(self.json_request('/api/confirm-followup?gid=9'),
+                         {'ok': False, 'error': 'The ticket is not a Support ticket'})
+        self.assertFalse(self.ticket_post(gid='9', op='followup', token='x')['ok'])
+        with self.instance._lock:
+            self.instance._snapshot['tickets'][1]['tab'] = 'Support'
+        self.assertTrue(self.json_request('/api/confirm-followup?gid=10')['token'])
+        self.assertEqual(self.actions.start_calls, [])
+
     def test_promote_and_move_update_pin_and_stage(self):
         self.wait_for_snapshot()
         self.assertEqual(self.json_request('/api/promote', body={

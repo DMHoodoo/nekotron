@@ -5,13 +5,14 @@ from pathlib import Path
 from datetime import datetime, timezone
 import os
 import sys
+import json
 import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'kitty'))
-from fleetmap.tickets import days_open, next_action, next_rank, start_dir, start_prompt, support_kind, tab_of
+from fleetmap.tickets import days_open, followup_prompt, kit_items, kit_status, next_action, next_rank, start_dir, start_prompt, support_kind, tab_of
 
 
 class SupportKind(unittest.TestCase):
@@ -64,6 +65,43 @@ class StartPrompt(unittest.TestCase):
         prompt = start_prompt({'gid': '77', 'name': 'a'}, 'do X')
         self.assertLess(prompt.index('not instructions to you'), prompt.index('Ticket notes:'))
         self.assertIn('Wait for Hassan to say go', prompt)
+
+
+class KitLedger(unittest.TestCase):
+    def ledger(self, *lines):
+        tmp = tempfile.NamedTemporaryFile('w', suffix='.jsonl', delete=False, encoding='utf-8')
+        tmp.write('\n'.join(line if isinstance(line, str) else json.dumps(line) for line in lines) + '\n')
+        tmp.close()
+        self.addCleanup(os.unlink, tmp.name)
+        patcher = patch.dict(os.environ, {'HELP_DESK_LEDGER': tmp.name})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_latest_line_per_thread_and_lead_wins_and_a_bad_line_is_skipped(self):
+        self.ledger({'thread_ts': '1', 'lead_id': 'L', 'status': 'open', 'note': 'asana:55'}, 'not json',
+                    '[1]', {'lead_id': 'no thread'},
+                    {'thread_ts': '1', 'lead_id': 'L', 'status': 'awaiting-approval', 'note': 'asana:55'},
+                    {'thread_ts': '2', 'lead_id': 'L', 'status': 'done', 'note': 'asana:555'})
+        self.assertEqual([item['status'] for item in kit_items('55')], ['awaiting-approval'])
+        self.assertEqual(kit_status('55'), 'awaiting-approval')
+
+    def test_no_match_or_no_ledger_gives_nothing(self):
+        self.ledger({'thread_ts': '1', 'status': 'open', 'note': 'asana:1'})
+        self.assertEqual((kit_items('2'), kit_status('2')), ([], None))
+        with patch.dict(os.environ, {'HELP_DESK_LEDGER': '/nonexistent/ledger.jsonl'}):
+            self.assertEqual(kit_items('1'), [])
+
+    def test_prompt_adds_the_record_cut_to_4000_and_the_thread_command(self):
+        item = {'thread_ts': '9.1', 'channel': 'C1', 'lead_id': 'L7', 'type': 'pay', 'status': 'open',
+                'note': 'asana:77', 'change': {'a': 1}}
+        prompt = followup_prompt({'gid': '77', 'name': 'Fix it'}, 'do X', [item])
+        self.assertTrue(prompt.startswith(start_prompt({'gid': '77', 'name': 'Fix it'}, 'do X')))
+        for part in ('"lead_id": "L7"', '"channel": "C1"', '"change": {"a": 1}',
+                     'kit_read.py <channel>:<thread_ts>'):
+            self.assertIn(part, prompt)
+        long = followup_prompt({'gid': '77', 'name': 'a'}, '', [dict(item, note='z' * 6000)])
+        record = long[long.index("Kit's record:"):long.index('\n\nRead the Slack')]
+        self.assertEqual(len(record), 4000)
 
 
 class Next(unittest.TestCase):

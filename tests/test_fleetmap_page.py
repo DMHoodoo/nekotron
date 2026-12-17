@@ -206,8 +206,31 @@ console.log(JSON.stringify(dataRows().map(row => [cell(row, 1), buttons(row)])))
 """)
         self.assertEqual(output, [
             ['working', ['Alpha session', 'Open', 'Send']], ['stalled', ['Alpha session', 'Open', 'Send', 'Peek']],
-            ['done', ['Alpha session', 'Open', 'Send', 'Close out']], ['new', ['Start', 'Take', 'Close']],
-            ['merged new', ['Close out', 'Take']]])
+            ['done', ['Alpha session', 'Open', 'Send', 'Close out']], ['new', ['Start', 'Follow up', 'Take', 'Close']],
+            ['merged new', ['Follow up', 'Close out', 'Take']]])
+
+    def test_support_row_shows_kits_status_and_follow_up_posts_the_token(self):
+        output = self.run_async("""
+$('overlay').showModal = () => { $('overlay').open = true; };
+$('overlay').close = () => { $('overlay').open = false; };
+$('send-text').focus = () => {}; $('cancel-overlay').focus = () => {};
+request = async (path, body) => { requests.push([path, body]); return {ok: true, token: 'ft', text: 'Follow text'}; };
+load([mk('a', 'working')]);
+snapshot.tickets = [t('help', {tab: 'Support', work_type: 'Support', kit: 'awaiting-approval'}), t('build')];
+render();
+const row = name => dataRows().find(r => cell(r, 1) === name);
+const kit = descendants(row('help')).map(text).some(item => item === 'Kit: awaiting-approval');
+const has = name => descendants(row(name)).some(el => el.tagName === 'button' && text(el) === 'Follow up');
+descendants(row('help')).find(el => el.tagName === 'button' && text(el) === 'Follow up').click();
+await new Promise(done => setTimeout(done, 10));
+$('confirm-close').click();
+await new Promise(done => setTimeout(done, 10));
+console.log(JSON.stringify({kit, has: [has('help'), has('build')], requests}));
+""")
+        self.assertEqual(output['kit'], True)
+        self.assertEqual(output['has'], [True, False])
+        self.assertEqual(output['requests'], [['/api/confirm-followup?gid=help', None],
+                                              ['/api/ticket', {'gid': 'help', 'op': 'followup', 'token': 'ft'}]])
 
     def test_section_and_work_type_lists_post_and_a_failure_shows_on_the_row_only(self):
         output = self.run_async("""
@@ -368,7 +391,7 @@ console.log(JSON.stringify({before, asked, requests}));
     def test_page_references_every_endpoint_and_encoding(self):
         html = (ROOT / "kitty/fleetmap/page.html").read_text()
         for value in ["/api/state", "/api/action", "/api/assign", "/api/confirm",
-                      "/api/promote", "/api/move", "/api/open-plan", "/api/ticket", "/api/confirm-ticket", "/api/confirm-start",
+                      "/api/promote", "/api/move", "/api/open-plan", "/api/ticket", "/api/confirm-ticket", "/api/confirm-${op}",
                       "Decision", "X-Fleet-Key", "visibilitychange", "Legend", "subagents_shown"]:
             self.assertIn(value, html)
         self.assertNotIn("<script src=", html)
