@@ -840,21 +840,29 @@ function sessionNeed(entry) {
 }
 let kitSignature = '';
 function kitLine(kit, now = Date.now() / 1000) {
-  const last = kit.last_run == null ? 'no run yet' : `last run ${age(kit.last_run, now)}`;
-  const listener = kit.listener_at == null || now - kit.listener_at > 600 ? 'listener down' : 'listener ok';
-  return `${kit.running ? 'running now' : last} · every ${kit.every_minutes} min · ${kit.queued} queued · ${listener}`;
+  if (kit.running) return 'running now';
+  if (kit.last_run == null) return 'no run yet';
+  const next = Math.max(0, kit.last_run + kit.every_minutes * 60 - now);
+  const listener = kit.listener_at == null || now - kit.listener_at > 600 ? ' · listener down' : '';
+  return `last run ${age(kit.last_run, now)} ago · next in ${Math.ceil(next / 60)}m${listener}`;
 }
+const KIT_ASK = {'awaiting-approval': 'Approve', 'awaiting-token': 'Approve (needs a token)'};
 function renderKit() {
   const kit = snapshot.kit;
   $('kit').hidden = !kit;
   if (!kit) return;
   const line = kitLine(kit);
-  const signature = JSON.stringify([line, kit.waiting]);
+  const signature = JSON.stringify([line, kit.mine, kit.others]);
   if (kitSignature === signature) return;
   kitSignature = signature;
-  const items = kit.waiting.map(item => html('li', `${item.status} · ${item.type || 'item'}${item.lead_id ? ' · lead ' + item.lead_id.slice(0, 8) : ''} · ${item.note}`));
-  $('kit').replaceChildren(html('h2', `Kit · ${kit.waiting.length} waiting`), html('div', line, 'muted'),
-    ...(items.length ? [html('ul')] : []));
+  const items = kit.mine.map(item => {
+    const row = html('li', `${KIT_ASK[item.status]}: ${(item.type || 'request').replace(/-/g, ' ')} `);
+    if (item.link) { const open = html('a', 'open thread'); open.href = item.link; open.target = '_blank'; row.append(open); }
+    return row;
+  });
+  const title = items.length ? `Kit · ${items.length} need you` : 'Kit · nothing needs you';
+  $('kit').replaceChildren(html('h2', title), html('div', line, 'muted'), ...(items.length ? [html('ul')] : []),
+    ...(kit.others ? [html('div', `${kit.others} waiting on others`, 'muted')] : []));
   if (items.length) $('kit').querySelector('ul').replaceChildren(...items);
 }
 function renderNeeds() {

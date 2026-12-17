@@ -113,10 +113,11 @@ def kit_items(gid):
 
 KIT_DIR = os.path.expanduser('~/.glow/help-desk')
 KIT_WAITING = ('awaiting-approval', 'awaiting-token', 'needs-info', 'blocked')
+KIT_MINE = ('awaiting-approval', 'awaiting-token')
 
 
 def kit_card():
-    """Kit's headless runner at a glance: last run, running, queue, listener, and items that wait on someone. Read only."""
+    """Kit's headless runner at a glance: last run, running, listener, the items that wait on Hassan, and a count of the rest. Read only."""
     folder = os.environ.get('HELP_DESK_DIR') or KIT_DIR
 
     def mtime(name):
@@ -130,11 +131,6 @@ def kit_card():
             last_run = int(file.read().strip())
     except (OSError, ValueError):
         last_run = None
-    try:
-        with open(os.path.join(folder, 'queue'), encoding='utf-8') as file:
-            queued = sum(1 for line in file if line.strip())
-    except OSError:
-        queued = 0
     latest = {}
     try:
         with open(os.environ.get('HELP_DESK_LEDGER') or os.path.join(folder, 'ledger.jsonl'), encoding='utf-8') as lines:
@@ -146,11 +142,22 @@ def kit_card():
                     continue
     except OSError:
         pass
-    waiting = [{'type': item.get('type'), 'status': item.get('status'), 'lead_id': item.get('lead_id'),
-                'note': str(item.get('note') or '')[:200], 'at': item.get('at')}
-               for item in latest.values() if isinstance(item, dict) and item.get('status') in KIT_WAITING]
-    return {'last_run': last_run, 'running': mtime('run.lock') is not None, 'queued': queued,
-            'listener_at': mtime('kit-listen.alive'), 'every_minutes': 30, 'waiting': waiting}
+    open_items = [item for item in latest.values() if isinstance(item, dict) and item.get('status') in KIT_WAITING]
+    mine = [{'type': item.get('type'), 'status': item.get('status'), 'at': item.get('at'), 'link': kit_link(item)}
+            for item in open_items if item.get('status') in KIT_MINE]
+    return {'last_run': last_run, 'running': mtime('run.lock') is not None,
+            'listener_at': mtime('kit-listen.alive'), 'every_minutes': 30,
+            'mine': mine, 'others': len(open_items) - len(mine)}
+
+
+def kit_link(item):
+    """The Slack thread or Asana task a ledger item came from, or None."""
+    thread, channel = str(item.get('thread_ts') or ''), item.get('channel')
+    if thread.startswith('asana:'):
+        return f"https://app.asana.com/0/0/{thread[6:]}/f"
+    if channel and thread.replace('.', '').isdigit():
+        return f"https://glowinsurance.slack.com/archives/{channel}/p{thread.replace('.', '')}"
+    return None
 
 
 def kit_status(gid):
