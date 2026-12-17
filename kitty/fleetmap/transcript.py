@@ -7,6 +7,8 @@ import json
 import os
 import re
 
+from .asana import BOARDS
+
 TAIL_BYTES = 4 * 1024 * 1024
 TICKET_PROJECT = '1211444894509484'
 _ASANA_URL = re.compile(r'https://app\.asana\.com/[^\s)"\'<>\]\\]+')
@@ -79,10 +81,10 @@ def _move(facts, epoch, label):
 
 
 def _ticket_gid(url):
-    """Task gid from an Asana URL, or None for another project or a non-task URL."""
+    """Task gid from an Asana URL, or None for a project outside Ticket Triage and FDE - Sales or a non-task URL."""
     match = (re.search(r'/0/(\d+)/(\d+)', url)
              or re.search(r'(?:/project/(\d+))?/task/(\d+)', url))
-    if match is None or match.group(1) not in (None, TICKET_PROJECT):
+    if match is None or match.group(1) not in (None, *BOARDS):
         return None
     return match.group(2)
 

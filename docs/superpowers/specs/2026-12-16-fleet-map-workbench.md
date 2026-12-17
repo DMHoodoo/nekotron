@@ -76,6 +76,10 @@ QUOTING (3)
     **Close** (on a New request) moves it to Closed and completes it, with the same confirm as Close out.
 11. **Start agent** runs an Orca worker on Sonnet on This Mac, with the ticket URL and the TRACKING.md line as its prompt.
     The board refuses it when the memory chip is amber. Later slice.
+12. **FDE - Sales project.** The board reads Ticket Triage and FDE - Sales (`1221602195624880`), deduped by task.
+    A task in both shows its FDE section. Initiative groups by the Initiative field, else Category.
+    A section move writes to each board that holds the task. The write guard accepts a task in either board.
+    Transcript links to either project count as tickets.
 
 ## Slices
 

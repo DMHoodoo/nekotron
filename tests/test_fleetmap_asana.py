@@ -10,7 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'kitty'))
-from fleetmap.asana import (AsanaClient, AsanaError, INITIATIVE_FIELD, PROJECT, SECTIONS, WORK_TYPE_FIELD,
+from fleetmap.asana import (AsanaClient, AsanaError, FDE_PROJECT, FDE_SECTIONS, INITIATIVE_FIELD, PROJECT, SECTIONS, WORK_TYPE_FIELD,
                             WORK_TYPES)
 
 
@@ -56,7 +56,25 @@ class ClientCase(unittest.TestCase):
         return AsanaClient(env or self.env, opener, lambda: self.now)
 
 
+def both(gid, name, triage='In Progress', fde='Blocked', **kw):
+    t = task(gid, name, section=triage, **kw)
+    t['memberships'].append({'project': {'gid': FDE_PROJECT}, 'section': {'name': fde}})
+    return t
+
+
 class AsanaClientTest(ClientCase):
+    def by_project(self, triage, fde):
+        return Opener(body=lambda r: {'data': fde if f'/projects/{FDE_PROJECT}/' in r.full_url else triage})
+
+    def test_task_only_in_fde_appears_and_task_in_both_shows_the_fde_section_once(self):
+        fde_only = task('1', 'fde only', section='New', project=FDE_PROJECT)
+        fde_only['custom_fields'] = [{'gid': '1221602258621225', 'enum_value': {'name': 'Pay'}}]
+        opener = self.by_project([both('2', 'both')], [fde_only, both('2', 'both')])
+        rows = self.client(opener).tickets()
+        self.assertEqual([(r['gid'], r['section'], r['initiative']) for r in rows],
+                         [('1', 'New', 'Pay'), ('2', 'Blocked', 'Nekotron')])
+
+
     def test_tickets_keep_my_tasks_and_untaken_new_or_support_ones_and_are_cached(self):
         body = {'data': [task('1', 'mine'), task('2', 'theirs', assignee='OTHER'),
                          task('3', 'new', section='New', assignee=None),
@@ -70,7 +88,7 @@ class AsanaClientTest(ClientCase):
         self.assertEqual((rows[3]['work_type'], rows[3]['completed']), ('Build', True))
         self.now = 299
         client.tickets()
-        self.assertEqual(len(opener.calls), 1)
+        self.assertEqual(len(opener.calls), 2)
         self.assertIn('completed_since=', opener.calls[0][1])
         self.assertNotIn('completed_since=now', opener.calls[0][1])
 
@@ -84,7 +102,7 @@ class AsanaClientTest(ClientCase):
                         'next_page': {'uri': 'https://app.asana.com/next'} if len(self.calls) == 1 else None}
                 return io.BytesIO(json.dumps(page).encode())
         paged = Paged()
-        self.assertEqual(len(self.client(paged).tickets()), 2)
+        self.assertEqual(len(self.client(paged).tickets()), 3)
         self.assertEqual(paged.calls[1], 'https://app.asana.com/next')
         self.assertIsNone(self.client(Opener(fail=True)).tickets())
         opener = Opener()
@@ -136,9 +154,24 @@ class AsanaWritesTest(ClientCase):
         self.assertEqual(set(SECTIONS), {'Backlog', 'New', 'Blocked', 'Assigned', 'In Progress', 'Pending Review',
                                          'Merged to Master', 'Closed'})
 
+    def test_move_writes_to_every_board_that_holds_the_task(self):
+        opener = Opener(body=lambda r: {'data': both('9', 'x')})
+        self.client(opener).move('9', 'Closed')
+        self.assertEqual([u for _, u, _ in self.writes(opener)],
+                         [f'/sections/{FDE_SECTIONS["Closed"]}/addTask', f'/sections/{SECTIONS["Closed"]}/addTask'])
+
+    def test_fde_only_task_is_accepted_and_moved_in_fde_only(self):
+        opener = self.opener(project=FDE_PROJECT)
+        self.client(opener).move('9', 'Closed')
+        self.assertEqual([u for _, u, _ in self.writes(opener)], [f'/sections/{FDE_SECTIONS["Closed"]}/addTask'])
+        other = self.opener(project=FDE_PROJECT, assignee='OTHER')
+        with self.assertRaisesRegex(AsanaError, 'someone else'):
+            self.client(other).complete('9')
+        self.assertEqual(self.writes(other), [])
+
     def test_task_outside_ticket_triage_is_refused_and_nothing_is_written(self):
         opener = self.opener(project='5')
-        with self.assertRaisesRegex(AsanaError, 'not in Ticket Triage'):
+        with self.assertRaisesRegex(AsanaError, 'not in Ticket Triage or FDE'):
             self.client(opener).complete('9')
         self.assertEqual(self.writes(opener), [])
 
