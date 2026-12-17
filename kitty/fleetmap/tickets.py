@@ -111,6 +111,48 @@ def kit_items(gid):
     return [item for item in latest.values() if isinstance(item, dict) and link.search(str(item.get('note') or ''))]
 
 
+KIT_DIR = os.path.expanduser('~/.glow/help-desk')
+KIT_WAITING = ('awaiting-approval', 'awaiting-token', 'needs-info', 'blocked')
+
+
+def kit_card():
+    """Kit's headless runner at a glance: last run, running, queue, listener, and items that wait on someone. Read only."""
+    folder = os.environ.get('HELP_DESK_DIR') or KIT_DIR
+
+    def mtime(name):
+        try:
+            return os.path.getmtime(os.path.join(folder, name))
+        except OSError:
+            return None
+
+    try:
+        with open(os.path.join(folder, 'last-poll'), encoding='utf-8') as file:
+            last_run = int(file.read().strip())
+    except (OSError, ValueError):
+        last_run = None
+    try:
+        with open(os.path.join(folder, 'queue'), encoding='utf-8') as file:
+            queued = sum(1 for line in file if line.strip())
+    except OSError:
+        queued = 0
+    latest = {}
+    try:
+        with open(os.environ.get('HELP_DESK_LEDGER') or os.path.join(folder, 'ledger.jsonl'), encoding='utf-8') as lines:
+            for line in lines:
+                try:
+                    item = json.loads(line)
+                    latest[(item['thread_ts'], item.get('lead_id'))] = item
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    waiting = [{'type': item.get('type'), 'status': item.get('status'), 'lead_id': item.get('lead_id'),
+                'note': str(item.get('note') or '')[:200], 'at': item.get('at')}
+               for item in latest.values() if isinstance(item, dict) and item.get('status') in KIT_WAITING]
+    return {'last_run': last_run, 'running': mtime('run.lock') is not None, 'queued': queued,
+            'listener_at': mtime('kit-listen.alive'), 'every_minutes': 30, 'waiting': waiting}
+
+
 def kit_status(gid):
     """The status of the latest linked item, or None."""
     items = kit_items(gid)

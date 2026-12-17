@@ -75,6 +75,9 @@ input[type=checkbox] { width: auto; }
 #context-rail { margin-bottom: 20px; }
 #table-scroll { overflow: auto; padding: 14px 22px; }
 #needs { margin-bottom: 18px; }
+#kit { margin-bottom: 14px; }
+#kit h2 { font-size: calc(14px * var(--u)); margin-bottom: 4px; }
+#kit ul { margin: 4px 0 0; padding-left: 18px; }
 #needs h2 { font-size: calc(14px * var(--u)); margin-bottom: 6px; color: #f0803c; }
 .need-row { display: grid; grid-template-columns: 74px minmax(120px, 220px) minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid #5a3a22; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
 #sessions { margin: 0; }
@@ -103,6 +106,7 @@ input[type=checkbox] { width: auto; }
 <header><div class="header-main"><h1>Fleet map</h1><span id="status" role="status">Connecting…</span></div><div class="header-tools"><input id="search" type="search" placeholder="Find a ticket or session" aria-label="Find a ticket or session" autocomplete="off"><button id="legend-toggle" type="button" aria-label="Toggle legend" aria-controls="legend" aria-expanded="false">?</button></div></header>
 <main id="main">
   <div id="table-scroll">
+    <section id="kit" aria-label="Kit" hidden></section>
     <section id="needs" aria-label="Needs you" hidden></section>
     <div id="worktype" role="group" aria-label="Work type"></div>
     <table id="sessions" aria-label="Tickets">
@@ -566,6 +570,7 @@ function render() {
   applyRail();
   nodes = new Map(snapshot.nodes.map(node => [node.id, node]));
   renderHeader();
+  renderKit();
   renderNeeds();
   renderTable();
   renderHelp();
@@ -832,6 +837,25 @@ function sessionNeed(entry) {
   actions.append(button('Open', () => runAction(async () => { await request('/api/action', {node: node.id, action: 'jump'}); })));
   row.append(html('span', entry.tag, 'tag'), html('strong', node.title || node.id), html('span', entry.text), actions);
   return row;
+}
+let kitSignature = '';
+function kitLine(kit, now = Date.now() / 1000) {
+  const last = kit.last_run == null ? 'no run yet' : `last run ${age(kit.last_run, now)}`;
+  const listener = kit.listener_at == null || now - kit.listener_at > 600 ? 'listener down' : 'listener ok';
+  return `${kit.running ? 'running now' : last} · every ${kit.every_minutes} min · ${kit.queued} queued · ${listener}`;
+}
+function renderKit() {
+  const kit = snapshot.kit;
+  $('kit').hidden = !kit;
+  if (!kit) return;
+  const line = kitLine(kit);
+  const signature = JSON.stringify([line, kit.waiting]);
+  if (kitSignature === signature) return;
+  kitSignature = signature;
+  const items = kit.waiting.map(item => html('li', `${item.status} · ${item.type || 'item'}${item.lead_id ? ' · lead ' + item.lead_id.slice(0, 8) : ''} · ${item.note}`));
+  $('kit').replaceChildren(html('h2', `Kit · ${kit.waiting.length} waiting`), html('div', line, 'muted'),
+    ...(items.length ? [html('ul')] : []));
+  if (items.length) $('kit').querySelector('ul').replaceChildren(...items);
 }
 function renderNeeds() {
   const open = needItems();

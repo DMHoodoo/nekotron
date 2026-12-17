@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from datetime import datetime, timezone
 import os
+import shutil
 import sys
 import json
 import tempfile
@@ -12,7 +13,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'kitty'))
-from fleetmap.tickets import days_open, followup_prompt, kit_items, kit_status, next_action, next_rank, start_dir, start_prompt, support_kind, tab_of
+from fleetmap.tickets import days_open, followup_prompt, kit_card, kit_items, kit_status, next_action, next_rank, start_dir, start_prompt, support_kind, tab_of
 
 
 class SupportKind(unittest.TestCase):
@@ -131,3 +132,26 @@ class Next(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class KitCardTest(unittest.TestCase):
+    def test_card_reads_last_run_queue_lock_and_waiting_items(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        write = lambda name, text: open(os.path.join(folder, name), 'w').write(text)
+        write('last-poll', '1797522617\n')
+        write('queue', 'slack\n\nasana\n')
+        os.mkdir(os.path.join(folder, 'run.lock'))
+        write('ledger.jsonl', '\n'.join(json.dumps(item) for item in [
+            {'thread_ts': '1', 'lead_id': 'L', 'status': 'awaiting-approval', 'note': 'x'},
+            {'thread_ts': '1', 'lead_id': 'L', 'status': 'done', 'note': 'x'},
+            {'thread_ts': '2', 'status': 'needs-info', 'type': 'pay', 'note': 'y'}]) + '\nbad\n')
+        with patch.dict(os.environ, {'HELP_DESK_DIR': folder, 'HELP_DESK_LEDGER': ''}):
+            card = kit_card()
+        self.assertEqual((card['last_run'], card['queued'], card['running'], card['listener_at']), (1797522617, 2, True, None))
+        self.assertEqual([item['status'] for item in card['waiting']], ['needs-info'])
+
+    def test_missing_folder_gives_an_empty_card(self):
+        with patch.dict(os.environ, {'HELP_DESK_DIR': '/nonexistent/kit', 'HELP_DESK_LEDGER': ''}):
+            card = kit_card()
+        self.assertEqual((card['last_run'], card['queued'], card['running'], card['waiting']), (None, 0, False, []))
