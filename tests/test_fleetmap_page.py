@@ -207,8 +207,31 @@ console.log(JSON.stringify(dataRows().map(row => [cell(row, 1), buttons(row)])))
         self.assertEqual(output, [
             ['working', ['Alpha session', 'Open', 'Send', 'Send to Chief']],
             ['stalled', ['Alpha session', 'Open', 'Send', 'Peek', 'Send to Chief']],
-            ['done', ['Alpha session', 'Open', 'Send', 'Send to Chief', 'Close out']], ['new', ['Start', 'Take', 'Close']],
-            ['merged new', ['Close out', 'Take']]])
+            ['done', ['Alpha session', 'Open', 'Send', 'Send to Chief', 'Close out']], ['new', ['Start', 'Follow up', 'Take', 'Close']],
+            ['merged new', ['Follow up', 'Close out', 'Take']]])
+
+    def test_support_row_shows_kits_status_and_follow_up_posts_the_token(self):
+        output = self.run_async("""
+$('overlay').showModal = () => { $('overlay').open = true; };
+$('overlay').close = () => { $('overlay').open = false; };
+$('send-text').focus = () => {}; $('cancel-overlay').focus = () => {};
+request = async (path, body) => { requests.push([path, body]); return {ok: true, token: 'ft', text: 'Follow text'}; };
+load([mk('a', 'working')]);
+snapshot.tickets = [t('help', {tab: 'Support', work_type: 'Support', kit: 'awaiting-approval'}), t('build')];
+render();
+const row = name => dataRows().find(r => cell(r, 1) === name);
+const kit = descendants(row('help')).map(text).some(item => item === 'Kit: awaiting-approval');
+const has = name => descendants(row(name)).some(el => el.tagName === 'button' && text(el) === 'Follow up');
+descendants(row('help')).find(el => el.tagName === 'button' && text(el) === 'Follow up').click();
+await new Promise(done => setTimeout(done, 10));
+$('confirm-close').click();
+await new Promise(done => setTimeout(done, 10));
+console.log(JSON.stringify({kit, has: [has('help'), has('build')], requests}));
+""")
+        self.assertEqual(output['kit'], True)
+        self.assertEqual(output['has'], [True, False])
+        self.assertEqual(output['requests'], [['/api/confirm-followup?gid=help', None],
+                                              ['/api/ticket', {'gid': 'help', 'op': 'followup', 'token': 'ft'}]])
 
     def test_send_to_chief_shows_on_build_and_maintain_rows_and_posts_the_token(self):
         output = self.run_async("""

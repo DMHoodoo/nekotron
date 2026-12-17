@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 """Ticket row rules: Support kind, Work type tab and the Next action."""
+import json
 import os
 import re
 from datetime import datetime, timezone
@@ -86,6 +87,42 @@ def start_prompt(ticket, notes):
     return (f'Work on this ticket: {ticket["name"]}\n{START_URL.format(gid=ticket["gid"])}\n\n'
             f'{START_GUARD}\n\n'
             f'Ticket notes:\n{(notes or "(none)")[:START_NOTES_LIMIT]}')
+
+
+KIT_LEDGER = os.path.expanduser('~/.glow/help-desk/ledger.jsonl')
+KIT_LIMIT = 4000
+KIT_READ = 'python3 ~/.claude/skills/glow-help-desk/scripts/kit_read.py'
+
+
+def kit_items(gid):
+    """Kit's ledger items linked to a ticket by `asana:<gid>` in the note. The latest line per thread and lead wins. Read only."""
+    latest = {}
+    try:
+        with open(os.environ.get('HELP_DESK_LEDGER') or KIT_LEDGER, encoding='utf-8') as lines:
+            for line in lines:
+                try:
+                    item = json.loads(line)
+                    latest[(item['thread_ts'], item.get('lead_id'))] = item
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        return []
+    link = re.compile(rf'asana:{re.escape(gid)}(?!\d)')
+    return [item for item in latest.values() if isinstance(item, dict) and link.search(str(item.get('note') or ''))]
+
+
+def kit_status(gid):
+    """The status of the latest linked item, or None."""
+    items = kit_items(gid)
+    return items[-1].get('status') if items else None
+
+
+def followup_prompt(ticket, notes, items):
+    """The start prompt plus Kit's record of the ticket, the record capped at KIT_LIMIT characters."""
+    keys = ('type', 'status', 'lead_id', 'channel', 'thread_ts', 'note', 'change')
+    record = '\n'.join(json.dumps({key: item.get(key) for key in keys}) for item in items) or '(no linked item)'
+    section = f"Kit's record:\n{record}"[:KIT_LIMIT]
+    return f'{start_prompt(ticket, notes)}\n\n{section}\n\nRead the Slack thread with: {KIT_READ} <channel>:<thread_ts>'
 
 
 CHIEF_TITLE = 'Chief'

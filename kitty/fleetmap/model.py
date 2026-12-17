@@ -10,7 +10,7 @@ import time
 
 import fleet_tmux
 from .asana import AsanaClient
-from .tickets import days_open, next_action, next_rank, support_kind, tab_of
+from .tickets import days_open, kit_status, next_action, next_rank, support_kind, tab_of
 from .clusters import CONFIG_PATH, cluster_for, load, repository_from_path, short_name, stage_for
 from .edges import Edge, Resolver, build_edges
 from .ladder import Ladder, never_prompted
@@ -345,6 +345,7 @@ class Collector:
             row['tab'] = tab_of(row)
             row['days_open'] = days_open(row)
             row['kind'] = support_kind(row)
+            row['kit'] = kit_status(row['gid']) if row['tab'] == 'Support' else None
             rows.append(row)
         rows.sort(key=lambda row: (next_rank(row['next']), -(row['last'] or 0)))
         return rows, 0

@@ -16,7 +16,7 @@ from .clusters import CONFIG_PATH, load, move, promote, save_assign, update_stag
 from .model import Collector
 from .orca import OrcaClient
 from .projection import STAGES
-from .tickets import CHIEF_BRIEF, CHIEF_TAKE, CHIEF_TITLE, chief_node, start_dir, start_prompt
+from .tickets import CHIEF_BRIEF, CHIEF_TAKE, CHIEF_TITLE, chief_node, followup_prompt, kit_items, start_dir, start_prompt
 from .providers import providers_from_config
 
 
@@ -140,6 +140,16 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception as error:
                 result = {'ok': False, 'error': str(error)}
             self._json(result)
+        elif self.route.path == '/api/confirm-followup':
+            try:
+                ticket = self._supported(self.query.get('gid', [''])[0])
+                where = start_dir(fleet.collector.asana.notes(ticket['gid']))
+                result = {'text': f'Open a new kitty tab running Claude in {where} for "{ticket["name"]}", '
+                                  "with Kit's record of the ticket.",
+                          'token': fleet.confirm_destination(('followup', ticket['gid']))}
+            except Exception as error:
+                result = {'ok': False, 'error': str(error)}
+            self._json(result)
         elif self.route.path == '/api/confirm-chief':
             try:
                 ticket = self._chiefs(self.query.get('gid', [''])[0])
@@ -154,6 +164,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(result)
         else:
             self._json({'ok': False, 'error': 'Not found'}, status=404)
+
+    def _supported(self, gid):
+        ticket = self._ticket(gid)
+        if ticket.get('tab') != 'Support':
+            raise ValueError('The ticket is not a Support ticket')
+        return ticket
 
     def _chiefs(self, gid):
         ticket = self._ticket(gid)
@@ -186,6 +202,11 @@ class _Handler(BaseHTTPRequestHandler):
             fleet.validate_destination(body.get('token'), ('start', gid))
             notes = asana.notes(gid)
             fleet.actions.start_claude(ticket['name'], start_prompt(ticket, notes), start_dir(notes))
+        elif op == 'followup':
+            ticket = self._supported(gid)
+            fleet.validate_destination(body.get('token'), ('followup', gid))
+            notes = asana.notes(gid)
+            fleet.actions.start_claude(ticket['name'], followup_prompt(ticket, notes, kit_items(gid)), start_dir(notes))
         elif op == 'chief':
             ticket = self._chiefs(gid)
             fleet.validate_destination(body.get('token'), ('chief', gid))

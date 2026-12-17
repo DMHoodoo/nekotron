@@ -99,6 +99,13 @@ QUOTING (3)
     is live, the confirm text says so. The board then opens a kitty tab titled `Chief` in `glow-core`. Its prompt is a
     short Chief brief followed by the ticket prompt. The board refuses a ticket that is not a Build or Maintain ticket.
     It writes nothing to Asana.
+16. **Follow up on a Support ticket.** Kit is one long session that handles all Support tickets. A Support row that is not
+    completed shows Follow up, also when the ticket has linked sessions. After a confirm, the board opens a kitty tab
+    as Start does. The prompt is the Start prompt plus a "Kit's record" section, cut to 4000 characters. The section
+    lists each ledger item linked to the ticket as JSON, and the command that reads its Slack thread. Kit's ledger is
+    `~/.glow/help-desk/ledger.jsonl` (`HELP_DESK_LEDGER` overrides it). The latest line per thread and lead wins.
+    The note `asana:<gid>` links an item to a ticket. The board only reads the ledger. The Session cell of a Support row
+    shows `Kit: <status>` of the latest linked item. The board refuses a ticket that is not a Support ticket.
 
 ## Slices
 

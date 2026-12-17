@@ -430,6 +430,7 @@ function rowActions(ticket) {
     if (ticket.next === 'Stalled') box.append(rowButton('Peek', () => runAction(() => peekNode(node.id))));
   }
   if (ticket.next === 'Start') box.append(startButton(ticket));
+  if (ticket.tab === 'Support' && !ticket.completed) box.append(startButton(ticket, 'followup', 'Follow up'));
   if (['Build', 'Maintain'].includes(ticket.tab) && !ticket.completed) box.append(startButton(ticket, 'chief', 'Send to Chief'));
   if (ticket.next === 'Close out') box.append(closeButton(ticket, 'Close out'));
   if (ticket.kind === 'New' && ticket.tab === 'Support') {
@@ -459,6 +460,7 @@ function ticketRow(ticket) {
     session.append(pick);
     if (ticket.sessions.length > 1) session.append(html('span', ` +${ticket.sessions.length - 1}`, 'muted'));
   }
+  if (ticket.kit) session.append(html('div', `Kit: ${ticket.kit}`, 'muted'));
   if (ticket.section) {
     const pick = html('select');
     pick.setAttribute('aria-label', 'Section');
