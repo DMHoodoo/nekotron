@@ -13,6 +13,7 @@ SUPPORT_KINDS = (
 )
 WORK_TYPES = ('Build', 'Support', 'Maintain', 'Lead')
 NEXT_ORDER = ('Reply', 'Close out', 'Stalled', 'Start', 'Working', 'Idle')
+START_URL = 'https://app.asana.com/0/1221602195624880/{gid}'
 DONE_SECTIONS = ('Closed', 'Merged to Master')
 
 
@@ -60,3 +61,12 @@ def days_open(ticket, now=None):
     except (KeyError, AttributeError, ValueError):
         return None
     return ((now or datetime.now(timezone.utc)) - created).days
+
+
+START_NOTES_LIMIT = 4000
+
+
+def start_prompt(ticket, notes):
+    """The first prompt of a session started from a ticket. The URL lets the transcript link back to it."""
+    return (f'Work on this ticket: {ticket["name"]}\n{START_URL.format(gid=ticket["gid"])}\n\n'
+            f'Ticket notes:\n{(notes or "(none)")[:START_NOTES_LIMIT]}')

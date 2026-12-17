@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'kitty'))
-from fleetmap.tickets import days_open, next_action, next_rank, support_kind, tab_of
+from fleetmap.tickets import days_open, next_action, next_rank, start_prompt, support_kind, tab_of
 
 
 class SupportKind(unittest.TestCase):
@@ -41,6 +41,14 @@ class DaysOpen(unittest.TestCase):
         self.assertEqual(days_open({'days_open': 0, 'created_at': '2026-12-01T00:00:00Z'}, self.now), 0)
         self.assertEqual(days_open({'days_open': None, 'created_at': '2026-12-10T00:00:00Z'}, self.now), 7)
         self.assertIsNone(days_open({'days_open': None}, self.now))
+
+
+class StartPrompt(unittest.TestCase):
+    def test_prompt_holds_name_fde_url_and_notes_cut_to_4000(self):
+        prompt = start_prompt({'gid': '77', 'name': 'Fix it'}, 'z' * 5000)
+        self.assertTrue(prompt.startswith('Work on this ticket: Fix it\nhttps://app.asana.com/0/1221602195624880/77\n'))
+        self.assertEqual(prompt.count('z'), 4000)
+        self.assertIn('(none)', start_prompt({'gid': '77', 'name': 'a'}, None))
 
 
 class Next(unittest.TestCase):

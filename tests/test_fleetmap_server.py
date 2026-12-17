@@ -385,6 +385,44 @@ class FleetMapHTTP(unittest.TestCase):
         result = self.ticket_post(gid='9', op='close', tokens=tokens)
         self.assertEqual((result['ok'], result['closed'], result['errors']), (True, 0, ['One: gone', 'Two: gone']))
 
+    def start_state(self, **extra):
+        self.wait_for_snapshot()
+        with self.instance._lock:
+            self.instance._snapshot = {'nodes': [], 'edges': [], 'generated_at': 124, 'tickets': [
+                dict({'gid': '9', 'name': 'Fix it', 'sessions': []}, **extra),
+                {'gid': '10', 'name': 'Has one', 'sessions': [{'id': 'x', 'title': 'X'}]}]}
+        self.actions.start_calls = []
+        self.actions.start_claude = lambda title, prompt: self.actions.start_calls.append((title, prompt))
+
+    def test_start_needs_a_confirm_token_and_launches_claude_with_the_ticket_prompt(self):
+        self.start_state()
+        self.asana(notes='Do the thing')
+        self.assertFalse(self.ticket_post(gid='9', op='start')['ok'])
+        self.assertFalse(self.ticket_post(gid='9', op='start', token='bad')['ok'])
+        self.assertEqual(self.actions.start_calls, [])
+        confirmation = self.json_request('/api/confirm-start?gid=9')
+        self.assertIn('"Fix it"', confirmation['text'])
+        self.assertEqual(self.ticket_post(gid='9', op='start', token=confirmation['token']), {'ok': True})
+        [(title, prompt)] = self.actions.start_calls
+        self.assertEqual(title, 'Fix it')
+        self.assertIn('https://app.asana.com/0/1221602195624880/9', prompt)
+        self.assertIn('Do the thing', prompt)
+        self.assertFalse(self.ticket_post(gid='9', op='start', token=confirmation['token'])['ok'])
+
+    def test_start_refuses_a_ticket_with_a_session_an_unknown_one_and_another_persons(self):
+        self.start_state()
+        self.asana(assignee={'gid': 'OTHER'})
+        self.assertFalse(self.json_request('/api/confirm-start?gid=10')['ok'])
+        self.assertFalse(self.json_request('/api/confirm-start?gid=404')['ok'])
+        token = self.json_request('/api/confirm-start?gid=9')['token']
+        self.assertEqual(self.ticket_post(gid='9', op='start', token=token),
+                         {'ok': False, 'error': 'The task is assigned to someone else'})
+        self.asana(memberships=[{'project': {'gid': '5'}}])
+        token = self.json_request('/api/confirm-start?gid=9')['token']
+        self.assertEqual(self.ticket_post(gid='9', op='start', token=token),
+                         {'ok': False, 'error': 'The task is not in Ticket Triage or FDE - Sales'})
+        self.assertEqual(self.actions.start_calls, [])
+
     def test_promote_and_move_update_pin_and_stage(self):
         self.wait_for_snapshot()
         self.assertEqual(self.json_request('/api/promote', body={

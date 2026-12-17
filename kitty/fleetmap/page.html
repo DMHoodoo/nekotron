@@ -178,7 +178,7 @@ input[type=checkbox] { width: auto; }
   <h2 id="overlay-title"></h2><p id="overlay-text"></p><pre id="screen" tabindex="0" hidden></pre>
   <form id="send-form" hidden><label for="send-text">Line to send</label><input id="send-text" autocomplete="off" required><button id="send-submit" type="submit">Send line</button></form>
   <div id="overlay-error" class="error" role="alert" hidden></div>
-  <div class="dialog-buttons"><button id="cancel-overlay" type="button">Cancel</button><button id="confirm-close" type="button" class="danger" hidden>Close it</button></div>
+  <div class="dialog-buttons"><button id="cancel-overlay" type="button">Cancel</button><button id="confirm-close" type="button" class="danger" hidden>Confirm</button></div>
 </dialog>
 <script>
 'use strict';
@@ -400,12 +400,24 @@ function closeButton(ticket, label) {
     try {
       const result = await request(`/api/confirm-ticket?gid=${encodeURIComponent(ticket.gid)}`);
       openOverlay(`${label}: ${ticket.name || ticket.gid}?`, null);
-      pendingTicket = {gid: ticket.gid, tokens: result.tokens};
+      pendingTicket = {gid: ticket.gid, body: {op: 'close', tokens: result.tokens}};
       $('overlay-text').textContent = result.text;
       $('confirm-close').hidden = false;
       $('cancel-overlay').focus();
     } catch (error) { setNote(ticket.gid, error.message || String(error), true); }
   }), 'danger');
+}
+function startButton(ticket) {
+  return rowButton('Start', () => runAction(async () => {
+    try {
+      const result = await request(`/api/confirm-start?gid=${encodeURIComponent(ticket.gid)}`);
+      openOverlay(`Start: ${ticket.name || ticket.gid}?`, null);
+      pendingTicket = {gid: ticket.gid, body: {op: 'start', token: result.token}};
+      $('overlay-text').textContent = result.text;
+      $('confirm-close').hidden = false;
+      $('cancel-overlay').focus();
+    } catch (error) { setNote(ticket.gid, error.message || String(error), true); }
+  }));
 }
 function sessionButtons(node, into) {
   into.append(rowButton('Open', () => runAction(async () => { await request('/api/action', {node: node.id, action: 'jump'}); })));
@@ -417,6 +429,7 @@ function rowActions(ticket) {
     sessionButtons(node, box);
     if (ticket.next === 'Stalled') box.append(rowButton('Peek', () => runAction(() => peekNode(node.id))));
   }
+  if (ticket.next === 'Start') box.append(startButton(ticket));
   if (ticket.next === 'Close out') box.append(closeButton(ticket, 'Close out'));
   if (ticket.kind === 'New' && ticket.tab === 'Support') {
     box.append(rowButton('Take', () => ticketCall(ticket, {op: 'take'}).catch(() => {})));
@@ -729,7 +742,7 @@ $('confirm-close').addEventListener('click', () => {
   const id = dialogNodeId, token = closeToken, pending = pendingTicket;
   runAction(async () => {
     if (pending) {
-      try { await ticketCall({gid: pending.gid}, {op: 'close', tokens: pending.tokens}); }
+      try { await ticketCall({gid: pending.gid}, pending.body); }
       finally { $('overlay').close(); }
       return;
     }

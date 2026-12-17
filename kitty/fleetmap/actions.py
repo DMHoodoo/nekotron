@@ -9,6 +9,7 @@ import subprocess
 import fleet_tmux
 from .orca import OrcaClient, OrcaError
 
+START_DIR = os.path.expanduser('~/Documents/GlowDevelopment/glow-core')
 KITTEN = shutil.which('kitten') or '/Applications/kitty.app/Contents/MacOS/kitten'
 
 
@@ -156,6 +157,9 @@ class Actions:
     def open_plan(self, path) -> None:
         self._kitty('launch', '--type=overlay', '--env', 'MD_PREVIEW_FROM_HEADING=Resume here',
                     os.path.expanduser('~/bin/md-preview'), os.fspath(path))
+
+    def start_claude(self, title, prompt) -> None:
+        self._kitty('launch', '--type=tab', '--cwd', START_DIR, '--tab-title', title, 'claude', prompt)
 
     def close(self, node) -> None:
         route, target = self._target(node)
