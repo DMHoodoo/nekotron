@@ -151,7 +151,10 @@ def kit_card():
 
 
 def kit_link(item):
-    """The Slack thread or Asana task a ledger item came from, or None."""
+    """Kit's approval DM to Hassan, else the Slack thread or Asana task the item came from, or None."""
+    dm, _, ts = str(item.get('approval_id') or '').partition(':')
+    if dm and ts.replace('.', '').isdigit():
+        return f"https://glowinsurance.slack.com/archives/{dm}/p{ts.replace('.', '')}"
     thread, channel = str(item.get('thread_ts') or ''), item.get('channel')
     if thread.startswith('asana:'):
         return f"https://app.asana.com/0/0/{thread[6:]}/f"
