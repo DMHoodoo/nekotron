@@ -733,7 +733,7 @@ class SnapshotAssembler(unittest.TestCase):
 
     def test_snapshot_contract_and_transcript_fields(self):
         snap = self.collector().snapshot()
-        self.assertEqual(set(snap), {'generated_at', 'hosts', 'nodes', 'edges', 'runs', 'clusters',
+        self.assertEqual(set(snap), {'generated_at', 'prs', 'hosts', 'nodes', 'edges', 'runs', 'clusters',
                                      'decisions', 'rejected_projections', 'tickets', 'tickets_loading',
                                      'unattributed_rejections'})
         self.assertEqual(snap['generated_at'], NOW)

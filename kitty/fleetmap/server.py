@@ -16,6 +16,7 @@ from .clusters import CONFIG_PATH, load, move, promote, save_assign, update_stag
 from .model import Collector
 from .orca import OrcaClient
 from .projection import STAGES
+from .signals import ReadyPrs
 from .tickets import CHIEF_BRIEF, CHIEF_TAKE, CHIEF_TITLE, chief_node, followup_prompt, kit_card, kit_items, start_dir, start_prompt
 from .providers import providers_from_config
 
@@ -502,7 +503,7 @@ class FleetMapServer:
 
 def main():
     providers = providers_from_config(load())
-    fleet = FleetMapServer(Collector(OrcaClient(), providers=providers), Actions(OrcaClient()))
+    fleet = FleetMapServer(Collector(OrcaClient(), providers=providers, prs=ReadyPrs()), Actions(OrcaClient()))
     try:
         port, key = fleet.start()
         print(json.dumps({'url': f'http://127.0.0.1:{port}/?key={key}'}), flush=True)

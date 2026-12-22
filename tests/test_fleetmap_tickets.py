@@ -148,13 +148,18 @@ class KitCardTest(unittest.TestCase):
             {'thread_ts': '2', 'status': 'needs-info', 'type': 'pay', 'note': 'y'},
             {'thread_ts': '1797.5', 'channel': 'C1', 'status': 'awaiting-approval', 'type': 'topup'},
             {'thread_ts': 'asana:42', 'status': 'awaiting-token', 'type': 'lead-edit'},
-            {'thread_ts': 'asana:43', 'status': 'awaiting-approval', 'type': 'assignment', 'approval_id': 'D9:1797.6'}]) + '\nbad\n')
+            {'thread_ts': 'asana:43', 'status': 'awaiting-approval', 'type': 'assignment', 'approval_id': 'D9:1797.6'},
+            {'thread_ts': '5', 'status': 'needs-info', 'type': 'handoff-booking', 'title': 'ACME', 'ask': 'Move it?',
+             'rec': 'yes', 'due': '2026-12-22T13:30:00-08:00', 'closeOnly': False}]) + '\nbad\n')
         with patch.dict(os.environ, {'HELP_DESK_DIR': folder, 'HELP_DESK_LEDGER': ''}):
             card = kit_card()
         self.assertEqual((card['last_run'], card['running'], card['listener_at']), (1797522617, True, None))
         self.assertEqual([item['link'] for item in card['mine']],
                          ['https://glowinsurance.slack.com/archives/C1/p17975', 'https://app.asana.com/0/0/42/f',
-                          'https://glowinsurance.slack.com/archives/D9/p17976'])
+                          'https://glowinsurance.slack.com/archives/D9/p17976', None])
+        self.assertEqual({key: card['mine'][3][key] for key in ('title', 'ask', 'rec', 'due', 'closeOnly')},
+                         {'title': 'ACME', 'ask': 'Move it?', 'rec': 'yes', 'due': '2026-12-22T13:30:00-08:00', 'closeOnly': False})
+        self.assertIsNone(card['mine'][0]['ask'])
         self.assertEqual(card['others'], 1)
 
     def test_missing_folder_gives_an_empty_card(self):

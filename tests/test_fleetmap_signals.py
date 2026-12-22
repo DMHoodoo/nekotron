@@ -14,7 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'kitty'))
 from fleetmap.projection import Projection
-from fleetmap.signals import MemoryProbe, StaleChecker, decision_strip, is_stalled, running_workers
+from fleetmap.signals import MemoryProbe, ReadyPrs, StaleChecker, decision_strip, is_stalled, running_workers
 
 
 class FleetSignals(unittest.TestCase):
@@ -315,6 +315,17 @@ class FleetSignals(unittest.TestCase):
         ], 'laptop2': []}
         terminals = {'local': [{'handle': 'local'}], 'laptop2': [{'handle': 'remote'}], 'empty': []}
         self.assertEqual(running_workers(workers, terminals), {'local': 1, 'laptop2': 1, 'empty': 0})
+
+    def test_ready_prs_maps_the_search_and_keeps_the_last_good_list(self):
+        self.responses['gh'] = {'stdout': json.dumps([{'number': 7, 'title': 'Fix', 'url': 'https://github.com/o/r/pull/7',
+                                                       'repository': {'name': 'r'}, 'updatedAt': '2026-12-22T10:00:00Z'}])}
+        self.save()
+        ready = ReadyPrs(gh=self.gh, ttl=0)
+        want = [{'number': 7, 'title': 'Fix', 'url': 'https://github.com/o/r/pull/7', 'repo': 'r', 'at': '2026-12-22T10:00:00Z'}]
+        self.assertEqual(ready.prs(), want)
+        self.responses['gh'] = {'code': 1}
+        self.save()
+        self.assertEqual(ready.prs(), want)
 
     def test_running_workers_exclude_settled_and_count_each_dispatch_once(self):
         workers = [{'dispatchId': str(i), 'agentTerminalHandle': 'term', 'workerState': state}

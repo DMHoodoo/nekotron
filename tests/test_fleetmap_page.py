@@ -306,7 +306,7 @@ console.log(JSON.stringify({confirm, requests, open: $('overlay').open}));
 load([mk('a', 'attention'), mk('b', 'working', {stalled: true, activity_changed_at: now - 840}), mk('c', 'working'), mk('d', 'attention')]);
 snapshot.tickets = [t('Pay Ann', {tab: 'Support', sessions: [{id: 'a', title: 'a'}]}), t('Slow', {sessions: [{id: 'b', title: 'b'}]})];
 render();
-const rows = $('needs').children.slice(1);
+const rows = $('needs').children.slice(1, 4);
 const input = descendants(rows[0]).find(el => el.tagName === 'input');
 input.value = 'yes'; input.listeners.input();
 render();
@@ -334,16 +334,82 @@ console.log(JSON.stringify($('no-ticket-list').children.map(text)));
         output = self.run_decision_js("console.log(JSON.stringify(text($('status'))));")
         self.assertIn('1 need you', output)
 
-    def test_needs_you_section_hides_when_empty_and_opens_the_decision(self):
+    def test_needs_you_says_so_when_empty_and_opens_the_decision(self):
         output = self.run_decision_js("""
 const shown = [$('needs').hidden, text($('needs'))];
 snapshot.decisions = []; render();
-console.log(JSON.stringify([shown, $('needs').hidden]));
+console.log(JSON.stringify([shown, text($('needs'))]));
 """)
         self.assertFalse(output[0][0])
         for part in ('Needs you · 1', 'Chief', 'Approve the delivery order for slice 2', 'Open'):
             self.assertIn(part, output[0][1])
-        self.assertTrue(output[1])
+        self.assertIn('Nothing needs you.', output[1])
+
+    def test_a_question_that_ends_a_finished_turn_waits_until_answered_dismissed_or_two_days_old(self):
+        output = run_page_js(self.TICKET_FIXTURE + '''
+const ask = 'Done.\\n\\nDo you want me to **close** it?';
+load([mk('asks', 'idle', {last_said: ask}), mk('busy', 'working', {last_said: ask}), mk('told', 'idle', {last_said: 'Why?\\n\\nA.\\n\\nB.\\n\\n> Draft: ok?'}), mk('note', 'idle', {last_said: 'Send [it](https://x.co)?\\n\\nNot checked: CI.', it_at: now - 50, you_at: now - 90}),
+  mk('url', 'idle', {last_said: 'See https://x.co/?a=1'}), mk('old', 'idle', {last_said: ask, it_at: now - 3 * 86400, you_at: now - 4 * 86400}),
+  mk('answered', 'idle', {last_said: ask, you_at: now - 5}), mk('term', 'idle', {kind: 'terminal', last_said: ask})]);
+const rows = () => byClass($('needs'), 'need-row').map(row => row.children.slice(1, 3).map(text));
+const before = rows();
+descendants($('needs')).find(el => el.tagName === 'button' && text(el) === 'Dismiss').click();
+const after = rows(), saved = JSON.parse(localStorage['fleetmap.dismissed']);
+nodes.get('asks').it_at = now; render();
+console.log(JSON.stringify({before, after, saved: Object.keys(saved), again: rows().length}));
+''')
+        self.assertEqual(output, {'before': [['asks', 'Do you want me to close it?'], ['note', 'Send it?']],
+                                  'after': [['note', 'Send it?']], 'saved': ['asks'], 'again': 2})
+
+    def test_kit_asks_and_prs_sort_by_due_then_age_and_close_only_asks_fold(self):
+        output = run_page_js(self.TICKET_FIXTURE + '''
+const iso = seconds => new Date((now + seconds) * 1000).toISOString();
+load([]);
+snapshot.kit = {last_run: now, running: false, listener_at: now, every_minutes: 30, others: 2, mine: [
+  {type: 'data-question', status: 'awaiting-approval', at: iso(-900), due: 'soon', link: 'https://app.asana.com/0/0/1/f'},
+  {type: 'handoff-booking', status: 'awaiting-approval', at: iso(-60), title: 'ACME', ask: 'Move it?', rec: 'yes', due: iso(3600), link: 'https://glow.slack.com/archives/D1/p1'},
+  {type: 'handoff-booking', status: 'needs-info', at: iso(-60), title: 'LATE', ask: 'Move it?', due: iso(-3600), link: null},
+  {type: 'topup', status: 'awaiting-approval', at: iso(-60), title: 'Done one', closeOnly: true}]};
+snapshot.prs = [{number: 7, title: 'Fix', url: 'https://github.com/o/r/pull/7', repo: 'r', at: iso(-600)}];
+render();
+const fold = $('needs').children.find(el => el.tagName === 'details');
+const rows = $('needs').children.filter(el => el.className === 'need-row');
+console.log(JSON.stringify({titles: rows.map(row => text(row.children[1])), first: text(rows[0].children[0]), second: text(rows[1]),
+  links: rows.map(row => links(row).map(l => l[0])), fold: text(fold), tab: text($('view-needs'))}));
+''')
+        self.assertEqual(output['titles'], ['LATE', 'ACME', 'data question', 'r #7'])
+        self.assertIn('Expired', output['first'])
+        for part in ('Due ', 'Move it?', 'Recommended: yes'):
+            self.assertIn(part, output['second'])
+        self.assertEqual(output['links'], [[], ['Open in Slack'], ['Open in Asana'], ['Open PR']])
+        self.assertIn('1 Kit item only closes a finished ticket', output['fold'])
+        self.assertEqual(output['tab'], 'Needs you 4')
+
+    def test_needs_you_is_the_first_view_and_search_opens_tickets(self):
+        output = run_page_js(self.TICKET_FIXTURE + '''
+load([mk('a', 'idle')]);
+const shown = () => ['needs', 'tickets-view', 'all-sessions'].filter(id => !$(id).hidden);
+const steps = [shown()];
+$('view-sessions').click(); steps.push(shown(), $('all-sessions').children.map(text));
+$('view-needs').click(); setSearchQuery('a'); steps.push(shown());
+console.log(JSON.stringify(steps));
+''')
+        self.assertEqual(output[0], ['needs'])
+        self.assertEqual(output[1], ['all-sessions'])
+        self.assertIn('a', output[2][0])
+        self.assertEqual(output[3], ['tickets-view'])
+
+    def test_a_failed_send_shows_on_the_row_and_keeps_the_text(self):
+        output = self.run_async('''
+request = async () => { throw new Error('terminal is gone'); };
+load([mk('a', 'attention')]);
+const input = () => descendants($('needs')).find(el => el.tagName === 'input');
+input().value = 'yes'; input().listeners.input(); input().listeners.keydown({key: 'Enter'});
+await new Promise(done => setTimeout(done, 10));
+console.log(JSON.stringify([text($('needs')), input().value]));
+''')
+        self.assertIn('terminal is gone', output[0])
+        self.assertEqual(output[1], 'yes')
 
     def test_legend_closed_by_default_and_toggle_persists(self):
         page = (ROOT / 'kitty/fleetmap/page.html').read_text()
