@@ -50,6 +50,30 @@ def _sha(value) -> bool:
     return isinstance(value, str) and re.fullmatch(r'[0-9a-fA-F]{4,64}', value) is not None
 
 
+class ReadyPrs:
+    """Hassan's open PRs that are approved and have no failed or pending check. A failed read keeps the last good list."""
+    def __init__(self, gh: str = 'gh', ttl: float = 300.0):
+        self.gh = gh
+        self.ttl = ttl
+        self._at = None
+        self._prs: list[dict] = []
+
+    def prs(self) -> list[dict]:
+        if self._at is not None and time.monotonic() - self._at < self.ttl:
+            return self._prs
+        self._at = time.monotonic()
+        try:
+            found = json.loads(_run([
+                self.gh, 'search', 'prs', '--author=@me', '--state=open', '--draft=false', '--review=approved',
+                '--limit', '50', '--json', 'number,title,url,repository,updatedAt',
+                '--', '-status:failure', '-status:pending']))
+            self._prs = [{'number': pr['number'], 'title': pr['title'], 'url': pr['url'],
+                          'repo': pr['repository']['name'], 'at': pr['updatedAt']} for pr in found]
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            pass
+        return self._prs
+
+
 class StaleChecker:
     def __init__(self, gh: str = 'gh', git: str = 'git', ttl: float = 60.0):
         self.gh = gh

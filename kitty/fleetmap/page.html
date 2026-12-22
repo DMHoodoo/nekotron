@@ -75,11 +75,12 @@ input[type=checkbox] { width: auto; }
 #context-rail { margin-bottom: 20px; }
 #table-scroll { overflow: auto; padding: 14px 22px; }
 #needs { margin-bottom: 18px; }
-#kit { margin-bottom: 14px; }
-#kit h2 { font-size: calc(14px * var(--u)); margin-bottom: 4px; }
-#kit ul { margin: 4px 0 0; padding-left: 18px; }
 #needs h2 { font-size: calc(14px * var(--u)); margin-bottom: 6px; color: #f0803c; }
-.need-row { display: grid; grid-template-columns: 74px minmax(120px, 220px) minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid #5a3a22; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
+.need-row { display: grid; grid-template-columns: 90px minmax(120px, 220px) minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid #5a3a22; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
+.need-row > * { min-width: 0; overflow-wrap: anywhere; }
+#needs a { color: #acc8ff; }
+#all-sessions { padding-left: 18px; }
+#all-sessions li { margin-bottom: 6px; }
 #sessions { margin: 0; }
 #sessions th { font-size: calc(11px * var(--u)); text-transform: uppercase; letter-spacing: .06em; }
 #sessions td { font-size: calc(13px * var(--u)); vertical-align: middle; }
@@ -94,9 +95,9 @@ input[type=checkbox] { width: auto; }
 .row-note.bad { color: #ffafb9; }
 .amber { color: #ffba71; }
 .group-heading td { padding-top: 14px; font-weight: 650; }
-#worktype { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: calc(12px * var(--u)); }
-#worktype button { background: #1b1f2c; border: 1px solid #303548; border-radius: 6px; color: inherit; font: inherit; padding: 4px 8px; cursor: pointer; }
-#worktype button[aria-pressed=true] { border-color: #4f8ef7; color: #4f8ef7; }
+#worktype, #views { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: calc(12px * var(--u)); }
+#worktype button, #views button { background: #1b1f2c; border: 1px solid #303548; border-radius: 6px; color: inherit; font: inherit; padding: 4px 8px; cursor: pointer; }
+#worktype button[aria-pressed=true], #views button[aria-pressed=true] { border-color: #4f8ef7; color: #4f8ef7; }
 #worktype button.amber { color: #ffba71; }
 #worktype button.amber[aria-pressed=true] { border-color: #ffba71; }
 #help-hosts p { margin: 0; }
@@ -106,8 +107,10 @@ input[type=checkbox] { width: auto; }
 <header><div class="header-main"><h1>Fleet map</h1><span id="status" role="status">Connecting…</span></div><div class="header-tools"><input id="search" type="search" placeholder="Find a ticket or session" aria-label="Find a ticket or session" autocomplete="off"><button id="legend-toggle" type="button" aria-label="Toggle legend" aria-controls="legend" aria-expanded="false">?</button></div></header>
 <main id="main">
   <div id="table-scroll">
-    <section id="kit" aria-label="Kit" hidden></section>
-    <section id="needs" aria-label="Needs you" hidden></section>
+    <div id="views" role="group" aria-label="View"><button id="view-needs" type="button"></button><button id="view-tickets" type="button"></button><button id="view-sessions" type="button"></button></div>
+    <section id="needs" aria-label="Needs you"></section>
+    <ul id="all-sessions" aria-label="Sessions" hidden></ul>
+    <div id="tickets-view" hidden>
     <div id="worktype" role="group" aria-label="Work type"></div>
     <table id="sessions" aria-label="Tickets">
       <thead><tr id="sessions-head"></tr></thead>
@@ -117,6 +120,7 @@ input[type=checkbox] { width: auto; }
     <p id="tickets-loading" class="muted" hidden></p>
     <button id="backlog-toggle" type="button" class="link" hidden></button>
     <details id="no-ticket" hidden><summary id="no-ticket-summary"></summary><ul id="no-ticket-list"></ul></details>
+    </div>
   </div>
   <div id="rail-backdrop" hidden></div>
   <aside id="rail" aria-label="Session details" hidden>
@@ -175,7 +179,8 @@ input[type=checkbox] { width: auto; }
 </main>
 <footer id="legend" aria-label="Legend" hidden>
   <strong>Help</strong>
-  <p>One row per open ticket of yours in Ticket Triage or FDE - Sales, in tabs by Work type. The Next cell shows the one action that waits on you. A completed ticket leaves the table at local midnight. Sessions with no ticket sit in the collapsed list.</p>
+  <p>Needs you lists what waits on you: Kit asks, questions from sessions, run decisions, and PRs that you can merge. The board answers sessions; answer Kit in Slack.</p>
+  <p>Tickets: one row per open ticket of yours in Ticket Triage or FDE - Sales, in tabs by Work type. The Next cell shows the one action that waits on you. A completed ticket leaves the table at local midnight. Sessions with no ticket sit in the collapsed list.</p>
   <div id="help-hosts"></div>
 </footer>
 <dialog id="overlay" aria-labelledby="overlay-title">
@@ -200,7 +205,9 @@ let timer = null, pollSeconds = 3, loading = false, actionBusy = false;
 let assignmentChoices = '';
 let selectedContext = null;
 let overlayVersion = 0;
-let searchQuery = '', workType = '', showBacklog = false, tableSignature = '', needsSignature = '';
+let searchQuery = '', workType = '', showBacklog = false, tableSignature = '', needsSignature = '', sessionsSignature = '';
+let view = 'needs', closingOpen = false, dismissed = {};
+try { dismissed = JSON.parse(localStorage['fleetmap.dismissed'] || '{}') || {}; } catch (_) {}
 const rowNotes = new Map(), drafts = new Map();
 let pendingTicket = null;
 
@@ -271,11 +278,13 @@ function nodeMatches(node, query) {
 }
 function setSearchQuery(value) {
   searchQuery = String(value || '').trim();
+  if (searchQuery && view === 'needs') view = 'tickets';
   render();
 }
 $('rail-close').addEventListener('click', closeRail);
 $('rail-backdrop').addEventListener('click', closeRail);
 try { workType = localStorage['fleetmap.worktype'] || ''; } catch (_) {}
+for (const name of ['needs', 'tickets', 'sessions']) $(`view-${name}`).addEventListener('click', () => { view = name; render(); });
 $('backlog-toggle').addEventListener('click', () => { showBacklog = !showBacklog; render(); });
 $('search').addEventListener('input', event => setSearchQuery(event.target.value));
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -544,7 +553,7 @@ function renderTable() {
 function renderHeader() {
   if (snapshot.generated_at == null) { setStatusMessage('Waiting for the first snapshot…'); return; }
   const all = sessionNodes(), working = all.filter(node => node.state === 'working' || node.state === 'attention').length;
-  $('status').textContent = `${ticketRows().filter(ticket => !ticket.completed).length} tickets · ${working} working · ${needItems().length} need you · ${ticketlessNodes().length} without a ticket`;
+  $('status').textContent = `${ticketRows().filter(ticket => !ticket.completed).length} tickets · ${working} working · ${openNeeds().length} need you · ${ticketlessNodes().length} without a ticket`;
 }
 function stateLine(node, now = Date.now() / 1000) {
   if (node.stalled) return 'stalled';
@@ -570,9 +579,10 @@ function render() {
   applyRail();
   nodes = new Map(snapshot.nodes.map(node => [node.id, node]));
   renderHeader();
-  renderKit();
+  renderViews();
   renderNeeds();
   renderTable();
+  renderSessions();
   renderHelp();
   renderRail();
 }
@@ -800,45 +810,93 @@ function showContext(context, nodeId = null) {
 function decisionAsk(item) {
   return nodes.get(snapshot.runs?.[item.run]?.chief_node)?.title || item.title;
 }
+function epochOf(value) {
+  const at = Date.parse(value) / 1000;
+  return Number.isFinite(at) ? at : null;
+}
+function dueLabel(due, now = Date.now() / 1000) {
+  if (due == null) return '';
+  if (due < now) return 'Expired';
+  const at = new Date(due * 1000), today = at.toDateString() === new Date(now * 1000).toDateString();
+  return 'Due ' + at.toLocaleString('en-US', Object.assign({hour: 'numeric', minute: '2-digit'}, today ? {} : {month: 'short', day: 'numeric'}));
+}
+const QUESTION_DAYS = 2;
+// The last question in the final three paragraphs of a finished turn. A quoted draft or a question mark inside a URL does not count.
+function sessionQuestion(node, now = Date.now() / 1000) {
+  if (node.kind !== 'claude' || !['idle', 'done'].includes(node.state) || node.it_at == null) return null;
+  if ((node.you_at ?? 0) > node.it_at || now - node.it_at > QUESTION_DAYS * 86400 || dismissed[node.id] === node.it_at) return null;
+  const asks = String(node.last_said || '').trim().split(/\n\s*\n/).slice(-3)
+    .filter(part => !part.startsWith('>') && part.replace(/https?:\/\/[^\s)]+/g, '').includes('?'));
+  return asks.length ? asks.pop().replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`]/g, '') : null;
+}
+function dismiss(node) {
+  dismissed[node.id] = node.it_at;
+  try { localStorage['fleetmap.dismissed'] = JSON.stringify(dismissed); } catch (_) {}
+  render();
+}
 function needItems() {
   const ticketOf = new Map();
   for (const ticket of snapshot.tickets || []) for (const item of ticket.sessions) if (!ticketOf.has(item.id)) ticketOf.set(item.id, ticket);
-  const items = (snapshot.decisions || []).map(item => ({decision: item, tag: 'Build'}));
+  const items = (snapshot.decisions || []).map(item => ({decision: item, tag: 'Build', title: decisionAsk(item), text: item.text, due: epochOf(item.applyAt)}));
   for (const node of sessionNodes()) {
-    if (node.state !== 'attention' && !node.stalled) continue;
+    const question = sessionQuestion(node);
+    if (node.state !== 'attention' && !node.stalled && !question) continue;
     const ticket = ticketOf.get(node.id);
-    items.push({node, tag: ticket ? ticket.tab : 'No ticket',
-      text: node.state === 'attention' ? (ticket?.name || node.doing || 'Needs you') : `Stalled ${age(node.activity_changed_at)}`});
+    items.push({node, question, tag: ticket ? ticket.tab : 'No ticket', title: node.title || node.id, at: node.it_at,
+      text: question || (node.state === 'attention' ? (ticket?.name || node.doing || 'Needs you') : `Stalled ${age(node.activity_changed_at)}`)});
   }
-  return items;
+  for (const item of snapshot.kit?.mine || []) {
+    const type = (item.type || 'request').replace(/-/g, ' ');
+    items.push({tag: 'Kit', title: item.title || type, text: item.ask || (item.title ? type : 'Needs your answer'), rec: item.rec,
+      token: item.status === 'awaiting-token', due: epochOf(item.due), at: epochOf(item.at), link: item.link, closeOnly: Boolean(item.closeOnly)});
+  }
+  for (const pr of snapshot.prs || [])
+    items.push({tag: 'PR', title: `${pr.repo} #${pr.number}`, text: `${pr.title}: approved, checks pass`, at: epochOf(pr.at), link: pr.url});
+  return items.sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity) || (a.at ?? 0) - (b.at ?? 0) || 0);
 }
-function decisionNeed(entry) {
-  const item = entry.decision, row = html('div', undefined, 'need-row');
-  row.append(html('span', entry.tag, 'tag'), html('strong', decisionAsk(item)), html('span', item.text), button('Open', () => showDecision(item)));
-  return row;
+function openNeeds() { return needItems().filter(entry => !entry.closeOnly); }
+const needNote = node => `${node.id}:${node.it_at}`;
+async function needCall(node, body, done) {
+  await runAction(async () => {
+    try {
+      await request('/api/action', Object.assign({node: node.id}, body));
+      if (done) done();
+    } catch (error) { setNote(needNote(node), error.message || String(error), true); }
+  });
 }
-function sessionNeed(entry) {
-  const node = entry.node, row = html('div', undefined, 'need-row'), actions = html('span', undefined, 'row-actions');
-  const input = html('input');
+function sessionActions(entry) {
+  const node = entry.node, actions = html('span', undefined, 'row-actions'), input = html('input');
   input.setAttribute('placeholder', 'answer');
-  input.setAttribute('aria-label', `Answer ${node.title || node.id}`);
+  input.setAttribute('aria-label', `Answer ${entry.title}`);
+  input.dataset.node = node.id;
   input.value = drafts.get(node.id) || '';
   input.addEventListener('input', () => drafts.set(node.id, input.value));
-  actions.append(input, button('Send', () => {
+  const send = () => {
     const text = input.value;
-    if (!text) return;
-    runAction(async () => {
-      await request('/api/action', {node: node.id, action: 'send', text});
-      drafts.delete(node.id); input.value = '';
-      $('action-status').textContent = 'Line sent.';
-    });
-  }));
+    if (text) needCall(node, {action: 'send', text}, () => { drafts.delete(node.id); input.value = ''; setNote(needNote(node), 'Sent'); });
+  };
+  input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) send(); });
+  actions.append(input, button('Send', send));
   if (node.stalled) actions.append(button('Peek', () => runAction(() => peekNode(node.id))));
-  actions.append(button('Open', () => runAction(async () => { await request('/api/action', {node: node.id, action: 'jump'}); })));
-  row.append(html('span', entry.tag, 'tag'), html('strong', node.title || node.id), html('span', entry.text), actions);
+  actions.append(button('Open', () => needCall(node, {action: 'jump'})));
+  if (entry.question) actions.append(button('Dismiss', () => dismiss(node)));
+  const note = rowNotes.get(needNote(node));
+  if (note) actions.append(html('span', note.text, note.bad ? 'row-note bad' : 'row-note muted'));
+  return actions;
+}
+function needRow(entry) {
+  const row = html('div', undefined, 'need-row'), tag = html('span', entry.tag, 'tag'), body = html('span', entry.text);
+  const due = dueLabel(entry.due);
+  if (due) tag.append(html('div', due, 'amber'));
+  if (entry.rec) body.append(html('div', `Recommended: ${entry.rec}`, 'muted'));
+  if (entry.token) body.append(html('div', 'Needs a token: run prodtoken', 'muted'));
+  let actions;
+  if (entry.decision) actions = button('Open', () => showDecision(entry.decision));
+  else if (entry.node) actions = sessionActions(entry);
+  else if (entry.link) actions = link(entry.tag === 'PR' ? 'Open PR' : entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link);
+  row.append(tag, html('strong', entry.title), body, ...(actions ? [actions] : []));
   return row;
 }
-let kitSignature = '';
 function kitLine(kit, now = Date.now() / 1000) {
   if (kit.running) return 'running now';
   if (kit.last_run == null) return 'no run yet';
@@ -846,34 +904,50 @@ function kitLine(kit, now = Date.now() / 1000) {
   const listener = kit.listener_at == null || now - kit.listener_at > 600 ? ' · listener down' : '';
   return `last run ${age(kit.last_run, now)} ago · next in ${Math.ceil(next / 60)}m${listener}`;
 }
-const KIT_ASK = {'awaiting-approval': 'Approve', 'awaiting-token': 'Approve (needs a token)'};
-function renderKit() {
-  const kit = snapshot.kit;
-  $('kit').hidden = !kit;
-  if (!kit) return;
-  const line = kitLine(kit);
-  const signature = JSON.stringify([line, kit.mine, kit.others]);
-  if (kitSignature === signature) return;
-  kitSignature = signature;
-  const items = kit.mine.map(item => {
-    const row = html('li', `${KIT_ASK[item.status]}: ${(item.type || 'request').replace(/-/g, ' ')} `);
-    if (item.link) { const open = html('a', 'open thread'); open.href = item.link; open.target = '_blank'; row.append(open); }
-    return row;
-  });
-  const title = items.length ? `Kit · ${items.length} need you` : 'Kit · nothing needs you';
-  $('kit').replaceChildren(html('h2', title), html('div', line, 'muted'), ...(items.length ? [html('ul')] : []),
-    ...(kit.others ? [html('div', `${kit.others} waiting on others`, 'muted')] : []));
-  if (items.length) $('kit').querySelector('ul').replaceChildren(...items);
-}
 function renderNeeds() {
-  const open = needItems();
-  $('needs').hidden = !open.length;
-  const signature = JSON.stringify(open.map(entry => entry.decision ? [entry.decision, decisionAsk(entry.decision)]
-    : [entry.node.id, entry.node.title, entry.tag, entry.text]));
+  const all = needItems(), open = all.filter(entry => !entry.closeOnly), closing = all.filter(entry => entry.closeOnly), kit = snapshot.kit;
+  const line = kit ? `Kit: ${kitLine(kit)}${kit.others ? ` · ${kit.others} waiting on others` : ''}` : '';
+  const signature = JSON.stringify([line, all.map(({node, ...entry}) => [entry, dueLabel(entry.due), node?.id, node?.it_at, node && rowNotes.get(needNote(node))])]);
   if (needsSignature === signature) return;
   needsSignature = signature;
-  $('needs').replaceChildren(html('h2', `Needs you · ${open.length}`),
-    ...open.map(entry => entry.decision ? decisionNeed(entry) : sessionNeed(entry)));
+  const active = document.activeElement, typing = active?.dataset?.node, caret = active?.selectionStart;
+  const parts = [html('h2', `Needs you · ${open.length}`), ...open.map(needRow)];
+  if (!open.length) parts.push(html('p', 'Nothing needs you.', 'muted'));
+  if (closing.length) {
+    const fold = html('details');
+    fold.open = closingOpen;
+    fold.addEventListener('toggle', () => { closingOpen = fold.open; });
+    fold.append(html('summary', `${closing.length} Kit ${closing.length === 1 ? 'item only closes' : 'items only close'} a finished ticket`), ...closing.map(needRow));
+    parts.push(fold);
+  }
+  if (line) parts.push(html('p', line, 'muted'));
+  $('needs').replaceChildren(...parts);
+  if (!typing) return;
+  const input = [...$('needs').querySelectorAll('input')].find(item => item.dataset.node === typing);
+  if (input) { input.focus(); input.setSelectionRange(caret, caret); }
+}
+function renderViews() {
+  const labels = {needs: `Needs you ${openNeeds().length}`, tickets: `Tickets ${ticketRows().filter(ticket => !ticket.completed && ticket.section !== 'Backlog').length}`,
+    sessions: `Sessions ${sessionNodes().filter(node => nodeMatches(node, searchQuery)).length}`};
+  for (const name of Object.keys(labels)) {
+    $(`view-${name}`).textContent = labels[name];
+    $(`view-${name}`).setAttribute('aria-pressed', String(view === name));
+  }
+  $('needs').hidden = view !== 'needs';
+  $('tickets-view').hidden = view !== 'tickets';
+  $('all-sessions').hidden = view !== 'sessions';
+}
+function renderSessions() {
+  const list = sessionNodes().filter(node => nodeMatches(node, searchQuery))
+    .sort((a, b) => (lastTouched(b) ?? 0) - (lastTouched(a) ?? 0));
+  const signature = JSON.stringify(list.map(node => [node.id, node.title, stateLine(node)]));
+  if (sessionsSignature === signature) return;
+  sessionsSignature = signature;
+  $('all-sessions').replaceChildren(...list.map(node => {
+    const item = html('li');
+    item.append(button(node.title || node.id, () => selectNode(node.id), 'link'), html('span', ` ${stateLine(node)}`, 'muted'));
+    return item;
+  }));
 }
 function showDecision(item) {
   const run = snapshot.runs?.[item.run];

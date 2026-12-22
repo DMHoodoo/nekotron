@@ -114,6 +114,7 @@ def kit_items(gid):
 KIT_DIR = os.path.expanduser('~/.glow/help-desk')
 KIT_WAITING = ('awaiting-approval', 'awaiting-token', 'needs-info', 'blocked')
 KIT_MINE = ('awaiting-approval', 'awaiting-token')
+KIT_FIELDS = ('type', 'status', 'at', 'title', 'ask', 'rec', 'due', 'closeOnly')
 
 
 def kit_card():
@@ -143,8 +144,10 @@ def kit_card():
     except OSError:
         pass
     open_items = [item for item in latest.values() if isinstance(item, dict) and item.get('status') in KIT_WAITING]
-    mine = [{'type': item.get('type'), 'status': item.get('status'), 'at': item.get('at'), 'link': kit_link(item)}
-            for item in open_items if item.get('status') in KIT_MINE]
+    # A needs-info item waits on Hassan while it holds an ask, then on the requester.
+    mine = [dict({key: item.get(key) for key in KIT_FIELDS}, link=kit_link(item))
+            for item in open_items if item.get('status') in KIT_MINE
+            or (item.get('status') == 'needs-info' and item.get('ask'))]
     return {'last_run': last_run, 'running': mtime('run.lock') is not None,
             'listener_at': mtime('kit-listen.alive'), 'every_minutes': 30,
             'mine': mine, 'others': len(open_items) - len(mine)}

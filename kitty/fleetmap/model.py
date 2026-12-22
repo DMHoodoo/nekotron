@@ -137,7 +137,7 @@ LAST_GOOD_TTL = 24 * 3600
 class Collector:
     def __init__(self, orca: OrcaClient | None = None, config_path=CONFIG_PATH,
                  sessions=list_local_sessions, tmux_sessions=fleet_tmux.sessions,
-                 providers=None, asana=None):
+                 providers=None, asana=None, prs=None):
         self.orca = orca if orca is not None else OrcaClient()
         self.config_path = config_path
         self.sessions = sessions
@@ -147,6 +147,7 @@ class Collector:
         self._sources = {}
         self.providers = providers if providers is not None else providers_from_config(load(config_path))
         self.asana = asana if asana is not None else AsanaClient()
+        self.prs = prs
         self.ladder = Ladder()
         self.stale = StaleChecker()
         self.memory = MemoryProbe()
@@ -157,7 +158,7 @@ class Collector:
         self._slow_input = None
         self._slow = {'ladders': {}, 'memory': {}, 'stale': {}, 'hosts': {},
                       'environments': [], 'environment_error': None, 'git': {}, 'tmux': {},
-                      'repository': {}, 'worktrees': {}, 'roots': [], 'tickets': False}
+                      'repository': {}, 'worktrees': {}, 'roots': [], 'tickets': False, 'prs': []}
         self._absent = {}
         self._local_input = ([], set(), [])
         self._host_threads = {}
@@ -306,6 +307,7 @@ class Collector:
         ladders, projections, hosts = inputs
         result = {
             'tickets': self.asana.tickets(),
+            'prs': self.prs.prs() if self.prs else [],
             'ladders': {key: self.ladder.rung(*key) for key in ladders},
             'memory': {key: self.memory.probe(*key) for key in hosts},
             'stale': {},
@@ -576,7 +578,7 @@ class Collector:
         with self._slow_lock:
             self._slow_input = (ladders, projections, probes)
         return dict(runs=matrices, clusters=clusters, decisions=decision_strip(projections),
-                    tickets=tickets, tickets_loading=loading,
+                    tickets=tickets, tickets_loading=loading, prs=slow['prs'],
                     rejected_projections=rejected, unattributed_rejections=unattributed)
 
     def _poll_host(self, host, sessions):
