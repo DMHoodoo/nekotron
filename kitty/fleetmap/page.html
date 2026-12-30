@@ -194,7 +194,7 @@ input[type=checkbox] { width: auto; }
 </main>
 <footer id="legend" aria-label="Legend" hidden>
   <strong>Help</strong>
-  <p>Needs you lists what waits on you: Kit asks, Slack replies that you owe, questions from sessions, run decisions, and PRs that you can merge. The board answers sessions; answer Kit with the buttons on its row, or in Slack.</p>
+  <p>Needs you lists what waits on you: Kit asks, Slack replies that you owe, questions from sessions, run decisions, and PRs that you can merge. Just in shows new Slack messages and tickets while Kit reads them. The board answers sessions; answer Kit with the buttons on its row, or in Slack.</p>
   <p>Tickets: one row per open ticket of yours in Ticket Triage or FDE - Sales, in tabs by Work type. The Next cell shows the one action that waits on you. A completed ticket leaves the table at local midnight. Sessions with no ticket sit in the collapsed list.</p>
   <div id="help-hosts"></div>
 </footer>
@@ -876,6 +876,8 @@ function needItems() {
     items.push({node, question, context: question ? lastWords(node, question) : '', ticket: ticket?.name, tag: ticket ? ticket.tab : 'No ticket', title: node.title || node.id, at: node.it_at,
       text: question || (node.state === 'attention' ? (ticket?.name || node.doing || 'Needs you') : `Stalled ${age(node.activity_changed_at)}`)});
   }
+  for (const item of snapshot.kit?.inbox || [])
+    items.push({inbox: item, tag: 'New', title: item.title, text: item.text, at: epochOf(item.at), link: item.link, working: true});
   for (const item of snapshot.kit?.mine || []) {
     const type = (item.type || 'request').replace(/-/g, ' ');
     items.push({tag: item.type === 'reply-owed' ? 'Reply' : 'Kit', title: item.title || type, text: item.ask || (item.title ? type : 'Needs your answer'), rec: item.rec,
@@ -1043,7 +1045,11 @@ function needRow(entry) {
   if (entry.decision) actions = button('Open', () => showDecision(entry.decision));
   else if (entry.node) actions = sessionActions(entry, body);
   else if (entry.kit) actions = kitActions(entry, body);
-  else if (entry.link) actions = link(entry.tag === 'PR' ? 'Open PR' : entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link);
+  else if (entry.inbox) {
+    actions = html('span', undefined, 'row-actions');
+    if (entry.link) actions.append(link(entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link));
+    actions.append(statusNote(entry.inbox.reading ? 'Kit is reading it' : 'Next in line for Kit', false, true));
+  } else if (entry.link) actions = link(entry.tag === 'PR' ? 'Open PR' : entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link);
   row.append(tag, html('strong', entry.title), body, ...(actions ? [actions] : []));
   return row;
 }
@@ -1054,8 +1060,9 @@ function kitLine(kit, now = Date.now() / 1000) {
   const listener = kit.listener_at == null || now - kit.listener_at > 600 ? ' · listener down' : '';
   return `last run ${age(kit.last_run, now)} ago · next in ${Math.ceil(next / 60)}m${listener}`;
 }
-const NEED_GROUPS = ['Run decisions', 'Kit asks', 'Slack replies you owe', 'Sessions', 'PRs to merge', 'Kit finished'];
+const NEED_GROUPS = ['Just in', 'Run decisions', 'Kit asks', 'Slack replies you owe', 'Sessions', 'PRs to merge', 'Kit finished'];
 function needGroup(entry) {
+  if (entry.inbox) return 'Just in';
   if (entry.decision) return 'Run decisions';
   if (entry.node) return 'Sessions';
   if (entry.tag === 'PR') return 'PRs to merge';

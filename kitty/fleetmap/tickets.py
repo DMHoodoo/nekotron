@@ -295,6 +295,21 @@ def kit_run():
     return {'started': started.timestamp(), 'reason': reason[:2000], 'usual': usual, 'step': _kit_step(started.timestamp())}
 
 
+def kit_inbox(run):
+    """New messages and tickets that Kit has not finished reading: their id is in the wake queue or in the wake of the current run."""
+    try:
+        with open(os.path.join(_kit_dir(), 'queue'), encoding='utf-8') as file:
+            queued = file.read()
+    except OSError:
+        queued = ''
+    reading, rows = (run or {}).get('reason', ''), {}
+    for item in _jsonl(os.path.join(_kit_dir(), 'inbox.jsonl')):
+        ts = str(item.get('ts') or '')
+        if ts and (ts in queued or ts in reading):
+            rows[ts] = {**{key: item.get(key) for key in ('ts', 'title', 'text', 'link', 'at')}, 'reading': ts in reading}
+    return list(rows.values())
+
+
 def kit_card():
     """Kit's headless runner at a glance: last run, running, listener, the items that wait on Hassan, and a count of the rest. Read only."""
     folder = _kit_dir()
@@ -321,7 +336,8 @@ def kit_card():
             for item in latest.values() if _finished(item)
             and ((_time(item.get('at')) or since) > since or _answered(item, answers))]
     running = mtime('run.lock') is not None
-    return {'last_run': last_run, 'running': running, 'run': kit_run() if running else None,
+    run = kit_run() if running else None
+    return {'last_run': last_run, 'running': running, 'run': run, 'inbox': kit_inbox(run),
             'listener_at': mtime('kit-listen.alive'), 'every_minutes': 30, 'mine': mine, 'done': done,
             'others': len(open_items) - sum(_waits_on_hassan(item) for item in open_items)}
 
