@@ -45,7 +45,7 @@ dt { font-size: calc(11px * var(--u)); font-weight: 650; text-transform: upperca
 dd { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 #partners, #moves { padding-left: 18px; margin: 6px 0; }
 #partners li, #moves li { margin-bottom: 6px; }
-button, input, select { font: inherit; border: 1px solid #464e68; border-radius: 6px; padding: 7px 10px; background: #22283a; color: inherit; }
+button, input, select, textarea { font: inherit; border: 1px solid #464e68; border-radius: 6px; padding: 7px 10px; background: #22283a; color: inherit; }
 button { cursor: pointer; }
 button:hover { background: #303a53; }
 button:disabled { cursor: wait; opacity: .55; }
@@ -57,7 +57,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 [hidden] { display: none !important; }
 form { margin-top: 18px; }
 label { display: block; margin: 8px 0 5px; color: #bfc6d9; font-size: calc(12px * var(--u)); }
-input, select { width: 100%; min-width: 0; }
+input, select, textarea { width: 100%; min-width: 0; }
 form button { margin-top: 8px; }
 footer { padding: 10px 22px; border-top: 1px solid #303548; background: #161924; max-height: 27vh; overflow: auto; font-size: calc(11px * var(--u)); color: #b3bcd0; }
 footer strong { color: #e4e7f0; }
@@ -193,7 +193,7 @@ input[type=checkbox] { width: auto; }
 </main>
 <footer id="legend" aria-label="Legend" hidden>
   <strong>Help</strong>
-  <p>Needs you lists what waits on you: Kit asks, questions from sessions, run decisions, and PRs that you can merge. The board answers sessions; answer Kit with the buttons on its row, or in Slack.</p>
+  <p>Needs you lists what waits on you: Kit asks, Slack replies that you owe, questions from sessions, run decisions, and PRs that you can merge. The board answers sessions; answer Kit with the buttons on its row, or in Slack.</p>
   <p>Tickets: one row per open ticket of yours in Ticket Triage or FDE - Sales, in tabs by Work type. The Next cell shows the one action that waits on you. A completed ticket leaves the table at local midnight. Sessions with no ticket sit in the collapsed list.</p>
   <div id="help-hosts"></div>
 </footer>
@@ -877,7 +877,7 @@ function needItems() {
   }
   for (const item of snapshot.kit?.mine || []) {
     const type = (item.type || 'request').replace(/-/g, ' ');
-    items.push({tag: 'Kit', title: item.title || type, text: item.ask || (item.title ? type : 'Needs your answer'), rec: item.rec,
+    items.push({tag: item.type === 'reply-owed' ? 'Reply' : 'Kit', title: item.title || type, text: item.ask || (item.title ? type : 'Needs your answer'), rec: item.rec,
       token: item.status === 'awaiting-token', due: epochOf(item.due), at: epochOf(item.at), link: item.link, closeOnly: Boolean(item.closeOnly),
       kit: item, key: JSON.stringify(ASK_KEY.map(name => item[name])), working: Boolean(item.working)});
   }
@@ -901,7 +901,7 @@ async function answerKit(entries, answer, text = '') {
         const {token} = await request(`/api/confirm-answer?${query}`);
         const {woke} = await request('/api/answer', Object.assign({answer, text, token}, ask));
         editing.delete(entry.key); drafts.delete(entry.key);
-        rowNotes.set(kitNote(entry), {answered: true, bad: !woke,
+        if (answer !== 'skip') rowNotes.set(kitNote(entry), {answered: true, bad: !woke,
           text: woke ? 'Kit is working on it' : 'Saved. Kit did not start. Its next timed run reads it.'});
       } catch (error) { rowNotes.set(kitNote(entry), {bad: true, text: error.message || String(error)}); }
     }
@@ -912,7 +912,9 @@ async function answerKit(entries, answer, text = '') {
 function kitActions(entry, body) {
   const item = entry.kit, actions = html('span', undefined, 'row-actions'), note = rowNotes.get(kitNote(entry));
   const slack = () => link(entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link);
-  if (!answered(entry) && (entry.done || (item.ask && item.approval_id))) {
+  const owed = item.type === 'reply-owed' && !entry.done;
+  if (owed && !answered(entry)) replyActions(entry, body, actions);
+  if (!owed && !answered(entry) && (entry.done || (item.ask && item.approval_id))) {
     if (!entry.done) actions.append(button('Yes', () => answerKit([entry], 'yes')), button('No', () => answerKit([entry], 'no')));
     if (!entry.done && item.override === true) actions.append(button('Override', () => answerKit([entry], 'override')));
     actions.append(button(entry.done ? 'Follow up…' : 'Ask or change…', () => {
@@ -947,6 +949,23 @@ function kitActions(entry, body) {
   if (note || entry.working)
     actions.append(statusNote(answered(entry) ? kitProgress(item) || note?.text || 'Kit is working on it' : note.text, note?.bad, answered(entry)));
   return actions;
+}
+// A Slack message that waits for Hassan's reply. The box holds the exact text to post.
+function replyActions(entry, body, actions) {
+  const item = entry.kit;
+  if (item.draft) {
+    const box = html('textarea');
+    box.setAttribute('aria-label', `Reply to ${entry.title}`);
+    box.dataset.node = entry.key;
+    box.rows = 4;
+    box.value = drafts.get(entry.key) ?? item.draft;
+    box.addEventListener('input', () => drafts.set(entry.key, box.value));
+    body.append(box);
+    const send = button('Send as me', () => { if (box.value.trim()) answerKit([entry], 'send', box.value); });
+    if (!item.can_send) { send.disabled = true; send.title = 'Off for the first 3 workdays. Copy the text instead.'; }
+    actions.append(send, button('Copy', () => navigator.clipboard.writeText(box.value)));
+  }
+  actions.append(button('Skip', () => answerKit([entry], 'skip')));
 }
 const mins = seconds => seconds < 60 ? 'under 1m' : `${Math.round(seconds / 60)}m`;
 // What Kit does now for this ask. Kit takes one wake at a time, so an ask that the wake does not name is next in line.
@@ -1058,7 +1077,7 @@ function renderNeeds() {
   if (line) parts.push(html('p', line, 'muted'));
   $('needs').replaceChildren(...parts);
   if (!typing) return;
-  const input = [...$('needs').querySelectorAll('input')].find(item => item.dataset.node === typing);
+  const input = [...$('needs').querySelectorAll('input, textarea')].find(item => item.dataset.node === typing);
   if (input) { input.focus(); input.setSelectionRange(caret, caret); }
 }
 function renderViews() {

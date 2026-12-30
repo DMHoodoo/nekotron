@@ -177,13 +177,13 @@ class _Handler(BaseHTTPRequestHandler):
         return ('answer', *(item.get(key) for key in KIT_ASK_KEY))
 
     def _answer(self, body):
-        """Save Hassan's answer to one Kit ask, then wake Kit."""
+        """Save Hassan's answer to one Kit ask, then wake Kit. A skipped reply wakes nothing."""
         fleet = self.server.fleet
         with fleet._answer_lock:
             item = kit_ask(body)
             fleet.validate_destination(body.get('token'), self._answer_destination(item))
-            kit_answer(item, body.get('answer'), body.get('text', ''))
-        return {'ok': True, 'woke': kit_wake(item, body.get('answer'))}
+            wake = kit_answer(item, body.get('answer'), body.get('text', ''))
+        return {'ok': True, 'woke': wake and kit_wake(item, body.get('answer'))}
 
     def _supported(self, gid):
         ticket = self._ticket(gid)

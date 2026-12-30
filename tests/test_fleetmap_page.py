@@ -467,6 +467,23 @@ console.log(JSON.stringify({before, reply, detail, kept, posted, after, count, d
         self.assertEqual((output['left'], len(output['saved'])), (0, 1))
         self.assertEqual(output['tab'], 'Needs you 0')
 
+    def test_a_reply_row_keeps_the_edited_draft_and_offers_send_copy_and_skip(self):
+        output = self.run_async(self.KIT_FIXTURE + '''
+load_kit([ask('ana', {type: 'reply-owed', draft: 'Hi Ana', can_send: true}), ask('off', {type: 'reply-owed', draft: 'Hi', can_send: false}),
+  ask('bare', {type: 'reply-owed', draft: null})]);
+const box = () => descendants($('needs')).find(el => el.tagName === 'textarea');
+const before = rows().map(buttons), first = box().value;
+const off = descendants(rows()[1]).find(el => el.textContent === 'Send as me').disabled;
+box().value = 'Hi Ana!'; box().listeners.input(); render();
+const kept = box().value;
+press(rows()[0], 'Send as me'); await tick();
+press(rows()[2], 'Skip'); await tick();
+console.log(JSON.stringify({before, first, off, kept, posted}));
+''')
+        self.assertEqual(output['before'], [['Send as me', 'Copy', 'Skip'], ['Send as me', 'Copy', 'Skip'], ['Skip']])
+        self.assertEqual((output['first'], output['off'], output['kept']), ('Hi Ana', True, 'Hi Ana!'))
+        self.assertEqual(output['posted'], [['ana', 'send', 'Hi Ana!', 'tok'], ['bare', 'skip', '', 'tok']])
+
     def test_close_both_sends_yes_for_each_close_only_ask(self):
         output = self.run_async(self.KIT_FIXTURE + '''
 load_kit([ask('a', {closeOnly: true}), ask('b', {closeOnly: true}), ask('c')]);
