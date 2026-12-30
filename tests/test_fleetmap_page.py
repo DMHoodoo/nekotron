@@ -358,8 +358,46 @@ const after = rows(), saved = JSON.parse(localStorage['fleetmap.dismissed']);
 nodes.get('asks').it_at = now; render();
 console.log(JSON.stringify({before, after, saved: Object.keys(saved), again: rows().length}));
 ''')
-        self.assertEqual(output, {'before': [['asks', 'Do you want me to close it?'], ['note', 'Send it?']],
-                                  'after': [['note', 'Send it?']], 'saved': ['asks'], 'again': 2})
+        self.assertEqual(output, {'before': [['asks', 'Do you want me to close it?Done.'], ['note', 'Send it?Not checked: CI.']],
+                                  'after': [['note', 'Send it?Not checked: CI.']], 'saved': ['asks'], 'again': 2})
+
+    def test_kit_rows_say_the_step_the_time_and_which_ask_is_next(self):
+        output = run_page_js(self.TICKET_FIXTURE + self.KIT_FIXTURE + '''
+load([]);
+snapshot.kit = {running: true, last_run: now, listener_at: now, every_minutes: 30, others: 0, done: [], mine: [ask('one', {working: true}), ask('two', {working: true})],
+  run: {started: now - 120, reason: ': Woken by a fleet map answer for thread one', step: 'Read the lead', usual: [65, 160]}};
+render(); const first = rows().map(text);
+snapshot.kit.run.started = now - 400; render();
+console.log(JSON.stringify([...first, text(rows()[0])]));
+''')
+        self.assertIn('Read the lead\n2m so far · usually 1m to 3m', output[0])
+        self.assertIn('Next in line', output[1])
+        self.assertIn('longer than usual', output[2])
+
+    def test_a_session_row_shows_the_draft_then_the_work_then_the_reply(self):
+        output = self.run_async(self.KIT_FIXTURE + '''
+const said = 'First.\\n\\nOld part.\\n\\n**Reply:**\\n> Hi Travis\\n\\nEveryone can see it.\\n\\nSend it?';
+request = async (path, body) => { posted.push(body); return {ok: true}; };
+load([mk('one', 'idle', {last_said: said, it_at: now - 50})]);
+const row = () => text(rows()[0]), before = row();
+press(rows()[0], 'Details'); const full = row();
+const input = descendants($('needs')).find(el => el.tagName === 'input');
+input.value = 'what is this?'; input.listeners.input(); press(rows()[0], 'Send'); await tick();
+const count = $('view-needs').textContent, sent = row();
+load([mk('one', 'idle', {last_said: 'It is the bonus reply.', it_at: now})]);
+const reply = row(); press(rows()[0], 'Dismiss');
+console.log(JSON.stringify({before, full, posted, count, sent, reply, left: rows().length}));
+''')
+        for part in ('Send it?', 'Reply:\n> Hi Travis', 'Everyone can see it.'):
+            self.assertIn(part, output['before'])
+        self.assertNotIn('Old part.', output['before'])
+        self.assertIn('Old part.', output['full'])
+        self.assertEqual(output['posted'][0]['text'], 'what is this?')
+        self.assertEqual(output['count'], 'Needs you 0')
+        self.assertIn('The session is working on it', output['sent'])
+        for part in ('You: what is this?', 'It is the bonus reply.'):
+            self.assertIn(part, output['reply'])
+        self.assertEqual(output['left'], 0)
 
     def test_kit_asks_and_prs_sort_by_due_then_age_and_close_only_asks_fold(self):
         output = run_page_js(self.TICKET_FIXTURE + '''

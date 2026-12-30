@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 # First match wins; case-insensitive on the ticket name.
 SUPPORT_KINDS = (
@@ -216,6 +217,60 @@ def kit_wake(item, answer):
         return False
 
 
+def _kit_step(started):
+    """The label of the newest tool call in the running Kit session, or None."""
+    try:
+        folder = Path(os.environ.get('KIT_SESSIONS') or Path.home() / '.claude/projects' / re.sub(r'[^A-Za-z0-9]', '-', str(Path.home())))
+        recent = sorted((p for p in folder.glob('*.jsonl') if p.stat().st_mtime >= started), key=lambda p: p.stat().st_mtime, reverse=True)
+        for path in recent[:5]:
+            with path.open('rb') as file:
+                if b'You are Kit, the Glow help desk bot' not in file.read(300_000):
+                    continue
+                file.seek(max(0, path.stat().st_size - 300_000))
+                lines = file.read().decode('utf-8', 'replace').splitlines()
+            for line in reversed(lines):
+                if '"tool_use"' not in line:
+                    continue
+                try:
+                    calls = [part for part in json.loads(line)['message']['content'] if part.get('type') == 'tool_use']
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+                if calls:
+                    name = calls[-1].get('name') or ''
+                    label = (calls[-1].get('input') or {}).get('description')
+                    app = re.match(r'mcp__(?:claude_ai_)?([A-Za-z]+)', name)
+                    return str(label or (f'Reading {app[1]}' if app else name))[:120]
+            return None
+    except OSError:
+        pass
+    return None
+
+
+def kit_run():
+    """The run in progress: its start, wake reason, current step, and the usual time of a run (median, 90th percentile)."""
+    try:
+        with open(os.path.join(_kit_dir(), 'kit-run.log'), 'rb') as file:
+            file.seek(0, os.SEEK_END)
+            file.seek(max(0, file.tell() - 500_000))
+            text = file.read().decode('utf-8', 'replace')
+    except OSError:
+        return None
+    started, reason, took = None, '', []
+    marks = list(re.finditer(r'^(\d{4}-\d\d-\d\dT[\d:]+Z) (run|done)\b', text, re.M))
+    for mark in marks:
+        at = _time(mark[1].replace('Z', '+00:00'))  # Python 3.9 does not read the Z.
+        if mark[2] == 'run':
+            started, reason = at, text[mark.end():]
+        elif started:
+            took.append((at - started).total_seconds())
+            started = None
+    if started is None:
+        return None
+    took = sorted(took[-60:])
+    usual = [took[len(took) // 2], took[int(len(took) * .9)]] if len(took) >= 10 else None
+    return {'started': started.timestamp(), 'reason': reason[:2000], 'usual': usual, 'step': _kit_step(started.timestamp())}
+
+
 def kit_card():
     """Kit's headless runner at a glance: last run, running, listener, the items that wait on Hassan, and a count of the rest. Read only."""
     folder = _kit_dir()
@@ -241,7 +296,8 @@ def kit_card():
     done = [{key: item.get(key) for key in ('title', 'type', 'result', 'at')}
             for item in latest.values() if item.get('result') and not _waits_on_hassan(item)
             and (_time(item.get('at')) or since) > since]
-    return {'last_run': last_run, 'running': mtime('run.lock') is not None,
+    running = mtime('run.lock') is not None
+    return {'last_run': last_run, 'running': running, 'run': kit_run() if running else None,
             'listener_at': mtime('kit-listen.alive'), 'every_minutes': 30, 'mine': mine, 'done': done,
             'others': len(open_items) - sum(_waits_on_hassan(item) for item in open_items)}
 
