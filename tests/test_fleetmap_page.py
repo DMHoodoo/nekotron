@@ -322,6 +322,21 @@ console.log(JSON.stringify({hidden: $('needs').hidden, rows: rows.map(row => row
         self.assertEqual(output['requests'], [['/api/action', {'node': 'a', 'action': 'send', 'text': 'yes'}]])
         self.assertIn('3 need you', output['status'])
 
+    def test_needs_you_groups_rows_by_type_with_a_count(self):
+        output = run_page_js(self.TICKET_FIXTURE + """
+load([mk('a', 'attention')]);
+const iso = offset => new Date((now + offset) * 1000).toISOString();
+const ask = (type, title, due) => ({type, status: 'awaiting-approval', at: iso(-60), title, ask: 'Ok?', due});
+snapshot.kit = {last_run: now, running: false, listener_at: now, every_minutes: 30, others: 0, done: [],
+  mine: [ask('reply-owed', 'Travis'), ask('topup', 'Later', iso(7200)), ask('topup', 'Sooner', iso(3600))]};
+const shown = () => $('needs').children.filter(el => ['h3', 'div'].includes(el.tagName)).map(el => el.tagName === 'h3' ? text(el) : text(el.children[1]));
+render();
+const mixed = shown();
+snapshot.kit.mine = []; render();
+console.log(JSON.stringify([mixed, shown()]));
+""")
+        self.assertEqual(output, [['Kit asks · 2', 'Sooner', 'Later', 'Slack replies you owe · 1', 'Travis', 'Sessions · 1', 'a'], ['a']])
+
     def test_search_shows_a_matching_ticket_less_session(self):
         output = run_page_js(self.TABLE_FIXTURE + """
 load([mk('quiet one', 'idle'), mk('busy', 'working')]);
