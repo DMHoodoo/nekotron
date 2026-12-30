@@ -402,7 +402,7 @@ $('needs').querySelectorAll = tag => descendants($('needs')).filter(el => el.tag
 load_kit([ask('one', {override: true, detail: '<b>Full</b> ask', reply: 'You asked: why?\\nKit: no quotes'}), ask('two'), ask('bare', {approval_id: null})]);
 const before = rows().map(buttons), reply = text(rows()[0]);
 press(rows()[0], 'Details');
-const detail = [text(byClass(rows()[0], 'need-detail')[0]), links(rows()[0]).map(l => l[0])];
+const detail = [text(byClass(rows()[0], 'need-detail').at(-1)), links(rows()[0]).map(l => l[0])];
 press(rows()[1], 'Ask or change…');
 const input = () => descendants($('needs')).find(el => el.tagName === 'input');
 input().value = 'Friday'; input().listeners.input(); render();
