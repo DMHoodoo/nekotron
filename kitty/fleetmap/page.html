@@ -87,6 +87,7 @@ input[type=checkbox] { width: auto; }
 @keyframes kit-cat { to { background-position-x: -192px; } }
 @media (prefers-reduced-motion: reduce) { .kit-cat { animation: none; } }
 .need-detail { white-space: pre-wrap; margin-top: 6px; }
+.need-reply { border-left: 3px solid #ffb65c; padding-left: 8px; }
 #needs summary button { margin-left: 8px; padding: 3px 8px; }
 #all-sessions { padding-left: 18px; }
 #all-sessions li { margin-bottom: 6px; }
@@ -969,6 +970,7 @@ function needRow(entry) {
   const due = dueLabel(entry.due);
   if (due) tag.append(html('div', due, 'amber'));
   if (entry.rec) body.append(html('div', `Recommended: ${entry.rec}`, 'muted'));
+  if (entry.kit?.reply) body.append(html('div', entry.kit.reply, 'need-detail need-reply'));
   if (entry.token) body.append(html('div', 'Needs a token: run prodtoken', 'muted'));
   let actions;
   if (entry.decision) actions = button('Open', () => showDecision(entry.decision));

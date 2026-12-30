@@ -399,8 +399,8 @@ $('needs').querySelectorAll = tag => descendants($('needs')).filter(el => el.tag
 
     def test_kit_row_answers_on_the_map_and_shows_working_then_the_result(self):
         output = self.run_async(self.KIT_FIXTURE + '''
-load_kit([ask('one', {override: true, detail: '<b>Full</b> ask'}), ask('two'), ask('bare', {approval_id: null})]);
-const before = rows().map(buttons);
+load_kit([ask('one', {override: true, detail: '<b>Full</b> ask', reply: 'You asked: why?\\nKit: no quotes'}), ask('two'), ask('bare', {approval_id: null})]);
+const before = rows().map(buttons), reply = text(rows()[0]);
 press(rows()[0], 'Details');
 const detail = [text(byClass(rows()[0], 'need-detail')[0]), links(rows()[0]).map(l => l[0])];
 press(rows()[1], 'Ask or change…');
@@ -411,9 +411,11 @@ press(rows()[0], 'Yes'); await tick();
 input().listeners.keydown({key: 'Enter'}); await tick();
 const after = rows().map(text), count = $('view-needs').textContent;
 load_kit([], [{title: 'one', result: 'Done: moved', at: new Date(now * 1000).toISOString()}]);
-console.log(JSON.stringify({before, detail, kept, posted, after, count, done: rows().map(text), tab: $('view-needs').textContent}));
+console.log(JSON.stringify({before, reply, detail, kept, posted, after, count, done: rows().map(text), tab: $('view-needs').textContent}));
 ''')
         self.assertEqual(output['before'], [['Yes', 'No', 'Override', 'Ask or change…', 'Details'], ['Yes', 'No', 'Ask or change…'], []])
+        self.assertIn('Kit: no quotes', output['reply'])
+        self.assertNotIn('Full', output['reply'])
         self.assertIn('<b>Full</b> ask', output['detail'][0])
         self.assertEqual(output['detail'][1], ['Open in Slack'])
         self.assertEqual(output['kept'], 'Friday')
