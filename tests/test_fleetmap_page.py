@@ -432,7 +432,7 @@ const iso = seconds => new Date((now + seconds) * 1000).toISOString();
 load([]);
 snapshot.kit = {last_run: now, running: false, listener_at: now, every_minutes: 30, others: 2, mine: [
   {type: 'data-question', status: 'awaiting-approval', at: iso(-900), due: 'soon', link: 'https://app.asana.com/0/0/1/f'},
-  {type: 'handoff-booking', status: 'awaiting-approval', at: iso(-60), title: 'ACME', ask: 'Move it?', rec: 'yes', due: iso(3600), link: 'https://glow.slack.com/archives/D1/p1'},
+  {type: 'handoff-booking', status: 'awaiting-approval', at: iso(-60), title: 'ACME', ask: 'Move it?', rec: 'yes', if_yes: 'moves the meeting', if_no: 'changes nothing', due: iso(3600), link: 'https://glow.slack.com/archives/D1/p1'},
   {type: 'handoff-booking', status: 'needs-info', at: iso(-60), title: 'LATE', ask: 'Move it?', due: iso(-3600), link: null},
   {type: 'topup', status: 'awaiting-approval', at: iso(-60), title: 'Done one', closeOnly: true}]};
 snapshot.prs = [{number: 7, title: 'Fix', url: 'https://github.com/o/r/pull/7', repo: 'r', at: iso(-600)}];
@@ -444,7 +444,7 @@ console.log(JSON.stringify({titles: rows.map(row => text(row.children[1])), firs
 ''')
         self.assertEqual(output['titles'], ['LATE', 'ACME', 'data question', 'r #7'])
         self.assertIn('Expired', output['first'])
-        for part in ('Due ', 'Move it?', 'Recommended: yes'):
+        for part in ('Due ', 'Move it?', 'Recommended: yes', 'If yes: moves the meeting', 'If no: changes nothing'):
             self.assertIn(part, output['second'])
         self.assertEqual(output['links'], [[], ['Open in Slack'], ['Open in Asana'], ['Open PR']])
         self.assertIn('1 Kit item only closes a finished ticket', output['fold'])

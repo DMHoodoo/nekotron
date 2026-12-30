@@ -1039,6 +1039,10 @@ function needRow(entry) {
   const due = dueLabel(entry.due);
   if (due) tag.append(html('div', due, 'amber'));
   if (entry.rec) body.append(html('div', `Recommended: ${entry.rec}`, 'muted'));
+  if (entry.kit && !entry.done) {
+    if (entry.kit.if_yes) body.append(html('div', `If yes: ${entry.kit.if_yes}`));
+    if (entry.kit.if_no) body.append(html('div', `If no: ${entry.kit.if_no}`));
+  }
   if (entry.kit?.reply) body.append(html('div', entry.kit.reply, 'need-detail need-reply'));
   if (entry.token) body.append(html('div', 'Needs a token: run prodtoken', 'muted'));
   let actions;
