@@ -144,6 +144,7 @@ class FleetMapHTTP(unittest.TestCase):
                            ('/api/assign', {'node': NODE['id'], 'initiative': 'Pin'}),
                            ('/api/promote', {}), ('/api/move', {}),
                            ('/api/broadcast', {}), ('/api/open-plan', {}),
+                           ('/api/confirm-answer', None), ('/api/answer', {}),
                            ('/missing', None)]:
             for query in ('', '?key=wrong'):
                 with self.subTest(path=path, query=query):
@@ -718,22 +719,78 @@ class FleetMapHTTP(unittest.TestCase):
         self.collector.block.set()
         self.assertEqual(self.wait_for_snapshot(456)['poll_seconds'], 0.02)
 
-    def test_idle_watchdog_stops_server(self):
-        self.instance.stop()
-        self.start_server(idle_minutes=0.01)
-        self.thread.join(2)
-        self.assertFalse(self.thread.is_alive())
-        self.assertFalse(self.info.exists())
+    def kit(self, **extra):
+        """A temp help desk with one open ask and a stub tick script that records its argument."""
+        folder = self.base / 'help-desk'
+        folder.mkdir()
+        self.wakes = self.base / 'wakes'
+        tick = self.base / 'tick.sh'
+        tick.write_text(f'printf "%s\\n" "$1" >> "{self.wakes}"\n')
+        env = patch.dict(os.environ, {'HELP_DESK_DIR': str(folder), 'HELP_DESK_LEDGER': '', 'KIT_TICK': str(tick)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.item = dict({'thread_ts': '1.5', 'lead_id': 'lead-1', 'approval_id': 'D1:2.5', 'status': 'awaiting-approval',
+                          'ask': 'Move it?', 'at': '2026-01-01T00:00:00+00:00'}, **extra)
+        self.ledger(self.item)
+        return folder / 'answers.jsonl'
 
-    def test_requests_extend_idle_deadline(self):
-        self.instance.stop()
-        self.start_server(idle_minutes=0.01)
-        for _ in range(5):
-            time.sleep(0.2)
-            self.json_request('/api/state')
-        self.assertTrue(self.thread.is_alive())
-        self.thread.join(2)
-        self.assertFalse(self.thread.is_alive())
+    def ledger(self, item):
+        with open(self.base / 'help-desk' / 'ledger.jsonl', 'a') as output:
+            output.write(json.dumps(item) + '\n')
+
+    ASK = {'thread_ts': '1.5', 'lead_id': 'lead-1', 'approval_id': 'D1:2.5', 'ask': 'Move it?'}
+
+    def answer(self, answer='yes', token=None, **extra):
+        if token is None:
+            token = self.json_request('/api/confirm-answer?' + urlencode(self.ASK))['token']
+        return self.json_request('/api/answer', body=dict(self.ASK, answer=answer, token=token, **extra))
+
+    def test_answer_appends_one_line_wakes_kit_and_marks_the_row_working(self):
+        answers = self.kit()
+        self.assertEqual(self.answer(), {'ok': True, 'woke': True})
+        line = json.loads(answers.read_text())
+        at = line.pop('at')
+        self.assertEqual(line, dict(self.ASK, answer='yes', text=''))
+        self.assertTrue(at.endswith('+00:00'))
+        self.assertEqual(stat.S_IMODE(answers.stat().st_mode), 0o600)
+        self.assertEqual(len(self.wakes.read_text().splitlines()), 1)
+        self.assertTrue(self.wakes.read_text().startswith(' '))
+        self.assertTrue(self.json_request('/api/state')['kit']['mine'][0]['working'])
+        self.assertFalse(self.json_request('/api/confirm-answer?' + urlencode(self.ASK))['ok'])
+        self.ledger(dict(self.item, at='2999-01-01T00:00:00+00:00'))
+        self.assertFalse(self.json_request('/api/state')['kit']['mine'][0]['working'])
+        self.assertTrue(self.answer('edit', text=' later ')['ok'])
+        self.assertEqual(json.loads(answers.read_text().splitlines()[1])['text'], 'later')
+
+    def test_answer_rejects_unknown_empty_edit_unoffered_override_and_reused_token(self):
+        answers = self.kit()
+        for body in ({'answer': 'maybe'}, {'answer': 'edit', 'text': '  '}, {'answer': 'edit', 'text': 7},
+                     {'answer': 'override'}, {'token': 'unknown'}):
+            with self.subTest(body=body):
+                self.assertFalse(self.answer(**body)['ok'])
+        self.assertFalse(answers.exists())
+        token = self.json_request('/api/confirm-answer?' + urlencode(self.ASK))['token']
+        self.assertTrue(self.answer(token=token)['ok'])
+        self.ledger(dict(self.item, at='2999-01-01T00:00:00+00:00'))
+        self.assertFalse(self.answer(token=token)['ok'])
+        self.assertEqual(len(answers.read_text().splitlines()), 1)
+
+    def test_answer_rejects_a_stale_ask_and_accepts_an_offered_override(self):
+        answers = self.kit(override=True)
+        token = self.json_request('/api/confirm-answer?' + urlencode(self.ASK))['token']
+        for change in ({'ask': 'Move it today?'}, {'approval_id': 'D1:3.5'}, {'status': 'done'}):
+            self.ledger(dict(self.item, **change))
+            self.assertFalse(self.answer(token=token)['ok'])
+            self.assertFalse(self.json_request('/api/confirm-answer?' + urlencode(self.ASK))['ok'])
+            self.ledger(self.item)
+        self.assertFalse(answers.exists())
+        self.assertTrue(self.answer('override')['ok'])
+
+    def test_a_failed_wake_keeps_the_answer(self):
+        answers = self.kit()
+        os.environ['KIT_TICK'] = str(self.base / 'missing.sh')
+        self.assertEqual(self.answer(), {'ok': True, 'woke': False})
+        self.assertEqual(len(answers.read_text().splitlines()), 1)
 
     def test_stop_before_serving_returns_without_deadlock(self):
         self.instance.stop()

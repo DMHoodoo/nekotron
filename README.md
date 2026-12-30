@@ -14,7 +14,8 @@ Built 2026-07-09/10. Everything is event-driven — no daemons, no timers.
   socket health; animated cat (ASCII or pixel sprite, toggle `s`, pet `c`).
 - **Fleet map** (`⌘⇧W`) — sessions grouped by initiative and machine in
   your browser, with agent traffic between them. Opens on demand, reuses
-  the running map, and shuts down after 30 minutes without page requests.
+  the running map, which stays on. To start it at login, see
+  `launchd/com.nekotron.fleet-map.plist`.
 - **Meow on attention** — any session flipping to NEEDS YOU plays
   `sounds/meow.wav` (synthesized from raw sine math, symlinked to
   `~/.claude/sounds/`), board open or not. Delete the symlink to silence.

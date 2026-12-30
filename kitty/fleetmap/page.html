@@ -79,6 +79,8 @@ input[type=checkbox] { width: auto; }
 .need-row { display: grid; grid-template-columns: 90px minmax(120px, 220px) minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid #5a3a22; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
 .need-row > * { min-width: 0; overflow-wrap: anywhere; }
 #needs a { color: #acc8ff; }
+.need-detail { white-space: pre-wrap; margin-top: 6px; }
+#needs summary button { margin-left: 8px; padding: 3px 8px; }
 #all-sessions { padding-left: 18px; }
 #all-sessions li { margin-bottom: 6px; }
 #sessions { margin: 0; }
@@ -179,7 +181,7 @@ input[type=checkbox] { width: auto; }
 </main>
 <footer id="legend" aria-label="Legend" hidden>
   <strong>Help</strong>
-  <p>Needs you lists what waits on you: Kit asks, questions from sessions, run decisions, and PRs that you can merge. The board answers sessions; answer Kit in Slack.</p>
+  <p>Needs you lists what waits on you: Kit asks, questions from sessions, run decisions, and PRs that you can merge. The board answers sessions; answer Kit with the buttons on its row, or in Slack.</p>
   <p>Tickets: one row per open ticket of yours in Ticket Triage or FDE - Sales, in tabs by Work type. The Next cell shows the one action that waits on you. A completed ticket leaves the table at local midnight. Sessions with no ticket sit in the collapsed list.</p>
   <div id="help-hosts"></div>
 </footer>
@@ -208,7 +210,7 @@ let overlayVersion = 0;
 let searchQuery = '', workType = '', showBacklog = false, tableSignature = '', needsSignature = '', sessionsSignature = '';
 let view = 'needs', closingOpen = false, dismissed = {};
 try { dismissed = JSON.parse(localStorage['fleetmap.dismissed'] || '{}') || {}; } catch (_) {}
-const rowNotes = new Map(), drafts = new Map();
+const rowNotes = new Map(), drafts = new Map(), editing = new Set(), openDetails = new Set();
 let pendingTicket = null;
 
 function toggleLegend(open = $('legend').hidden) {
@@ -848,13 +850,74 @@ function needItems() {
   for (const item of snapshot.kit?.mine || []) {
     const type = (item.type || 'request').replace(/-/g, ' ');
     items.push({tag: 'Kit', title: item.title || type, text: item.ask || (item.title ? type : 'Needs your answer'), rec: item.rec,
-      token: item.status === 'awaiting-token', due: epochOf(item.due), at: epochOf(item.at), link: item.link, closeOnly: Boolean(item.closeOnly)});
+      token: item.status === 'awaiting-token', due: epochOf(item.due), at: epochOf(item.at), link: item.link, closeOnly: Boolean(item.closeOnly),
+      kit: item, key: JSON.stringify(ASK_KEY.map(name => item[name])), working: Boolean(item.working)});
   }
+  for (const item of snapshot.kit?.done || [])
+    items.push({tag: 'Kit', title: item.title || (item.type || 'request').replace(/-/g, ' '), text: item.result, at: epochOf(item.at), done: true});
   for (const pr of snapshot.prs || [])
     items.push({tag: 'PR', title: `${pr.repo} #${pr.number}`, text: `${pr.title}: approved, checks pass`, at: epochOf(pr.at), link: pr.url});
   return items.sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity) || (a.at ?? 0) - (b.at ?? 0) || 0);
 }
-function openNeeds() { return needItems().filter(entry => !entry.closeOnly); }
+const ASK_KEY = ['thread_ts', 'lead_id', 'approval_id', 'ask'];
+// The ledger time is part of the note key, so a note goes when the item changes.
+const kitNote = entry => `kit:${entry.key}:${entry.kit.at}`;
+const answered = entry => Boolean(entry.working || (entry.kit && rowNotes.get(kitNote(entry))?.answered));
+function openNeeds() { return needItems().filter(entry => !entry.closeOnly && !entry.done && !answered(entry)); }
+async function answerKit(entries, answer, text = '') {
+  await runAction(async () => {
+    for (const entry of entries) {
+      const ask = Object.fromEntries(ASK_KEY.map(name => [name, entry.kit[name] ?? null]));
+      try {
+        const query = new URLSearchParams(Object.entries(ask).filter(([, value]) => value !== null));
+        const {token} = await request(`/api/confirm-answer?${query}`);
+        const {woke} = await request('/api/answer', Object.assign({answer, text, token}, ask));
+        editing.delete(entry.key); drafts.delete(entry.key);
+        rowNotes.set(kitNote(entry), {answered: true, bad: !woke,
+          text: woke ? 'Kit is working on it' : 'Saved. Kit did not start. Its next timed run reads it.'});
+      } catch (error) { rowNotes.set(kitNote(entry), {bad: true, text: error.message || String(error)}); }
+    }
+    render();
+    await refresh();
+  });
+}
+function kitActions(entry, body) {
+  const item = entry.kit, actions = html('span', undefined, 'row-actions'), note = rowNotes.get(kitNote(entry));
+  const slack = () => link(entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link);
+  if (!answered(entry) && item.ask && item.approval_id) {
+    actions.append(button('Yes', () => answerKit([entry], 'yes')), button('No', () => answerKit([entry], 'no')));
+    if (item.override === true) actions.append(button('Override', () => answerKit([entry], 'override')));
+    actions.append(button('Change…', () => {
+      editing.add(entry.key); render();
+      [...$('needs').querySelectorAll('input')].find(field => field.dataset.node === entry.key)?.focus();
+    }));
+    if (editing.has(entry.key)) {
+      const input = html('input');
+      input.setAttribute('placeholder', 'what to change');
+      input.setAttribute('aria-label', `Change for ${entry.title}`);
+      input.dataset.node = entry.key;
+      input.value = drafts.get(entry.key) || '';
+      input.addEventListener('input', () => drafts.set(entry.key, input.value));
+      const send = () => { if (input.value.trim()) answerKit([entry], 'edit', input.value); };
+      input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) send(); });
+      actions.append(input, button('Send', send));
+    }
+  }
+  if (item.detail) {
+    const shown = openDetails.has(entry.key);
+    const toggle = button('Details', () => { if (!openDetails.delete(entry.key)) openDetails.add(entry.key); render(); });
+    toggle.setAttribute('aria-expanded', String(shown));
+    actions.append(toggle);
+    if (shown) {
+      const detail = html('div', item.detail, 'need-detail');
+      if (entry.link) detail.append(html('div'), slack());
+      body.append(detail);
+    }
+  } else if (entry.link) actions.append(slack());
+  if (note || entry.working)
+    actions.append(html('span', note ? note.text : 'Kit is working on it', note?.bad ? 'row-note bad' : 'row-note muted'));
+  return actions;
+}
 const needNote = node => `${node.id}:${node.it_at}`;
 async function needCall(node, body, done) {
   await runAction(async () => {
@@ -893,6 +956,7 @@ function needRow(entry) {
   let actions;
   if (entry.decision) actions = button('Open', () => showDecision(entry.decision));
   else if (entry.node) actions = sessionActions(entry);
+  else if (entry.kit) actions = kitActions(entry, body);
   else if (entry.link) actions = link(entry.tag === 'PR' ? 'Open PR' : entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link);
   row.append(tag, html('strong', entry.title), body, ...(actions ? [actions] : []));
   return row;
@@ -906,18 +970,26 @@ function kitLine(kit, now = Date.now() / 1000) {
 }
 function renderNeeds() {
   const all = needItems(), open = all.filter(entry => !entry.closeOnly), closing = all.filter(entry => entry.closeOnly), kit = snapshot.kit;
+  const count = openNeeds().length;
   const line = kit ? `Kit: ${kitLine(kit)}${kit.others ? ` · ${kit.others} waiting on others` : ''}` : '';
-  const signature = JSON.stringify([line, all.map(({node, ...entry}) => [entry, dueLabel(entry.due), node?.id, node?.it_at, node && rowNotes.get(needNote(node))])]);
+  const signature = JSON.stringify([line, [...editing], [...openDetails], all.map(({node, ...entry}) =>
+    [entry, dueLabel(entry.due), node?.id, node?.it_at, node && rowNotes.get(needNote(node)), entry.kit && rowNotes.get(kitNote(entry))])]);
   if (needsSignature === signature) return;
   needsSignature = signature;
   const active = document.activeElement, typing = active?.dataset?.node, caret = active?.selectionStart;
-  const parts = [html('h2', `Needs you · ${open.length}`), ...open.map(needRow)];
+  const parts = [html('h2', `Needs you · ${count}`), ...open.map(needRow)];
   if (!open.length) parts.push(html('p', 'Nothing needs you.', 'muted'));
   if (closing.length) {
     const fold = html('details');
     fold.open = closingOpen;
     fold.addEventListener('toggle', () => { closingOpen = fold.open; });
-    fold.append(html('summary', `${closing.length} Kit ${closing.length === 1 ? 'item only closes' : 'items only close'} a finished ticket`), ...closing.map(needRow));
+    const summary = html('summary', `${closing.length} Kit ${closing.length === 1 ? 'item only closes' : 'items only close'} a finished ticket`);
+    const ready = closing.filter(entry => !answered(entry) && entry.kit.ask && entry.kit.approval_id);
+    if (ready.length > 1) summary.append(button(ready.length === 2 ? 'Close both' : 'Close all', event => {
+      event?.preventDefault(); event?.stopPropagation();
+      answerKit(ready, 'yes');
+    }));
+    fold.append(summary, ...closing.map(needRow));
     parts.push(fold);
   }
   if (line) parts.push(html('p', line, 'muted'));
