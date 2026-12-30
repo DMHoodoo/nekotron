@@ -302,7 +302,9 @@ def kit_inbox(run):
             queued = file.read()
     except OSError:
         queued = ''
-    reading, rows = (run or {}).get('reason', ''), {}
+    # A reply's wake names its thread too: that must not bring back the thread's first message.
+    queued, reading = (re.sub(r'\bthread [\d.]+', '', text) for text in (queued, (run or {}).get('reason', '')))
+    rows = {}
     for item in _jsonl(os.path.join(_kit_dir(), 'inbox.jsonl')):
         ts = str(item.get('ts') or '')
         if ts and (ts in queued or ts in reading):

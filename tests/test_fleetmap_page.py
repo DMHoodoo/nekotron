@@ -343,11 +343,15 @@ load([mk('a', 'attention')]);
 snapshot.kit = {last_run: now, running: false, listener_at: now, every_minutes: 30, others: 0, done: [], mine: [],
   inbox: [{ts: '1.1', title: 'Travis', text: 'Can you move it?', link: 'https://x.slack.com/archives/C1/p11', at: new Date(now * 1000).toISOString(), reading: true}]};
 render();
-console.log(JSON.stringify($('needs').children.slice(0, 3).map(text)));
+const shown = $('needs').children.slice(0, 3).map(text);
+descendants($('needs')).find(el => el.tagName === 'button' && text(el) === 'Dismiss').click();
+render();
+console.log(JSON.stringify([...shown, text($('needs'))]));
 """)
         self.assertEqual(output[:2], ['Needs you · 1', 'Just in · 1'])
-        for part in ('Travis', 'Can you move it?', 'Open in Slack', 'Kit is reading it'):
+        for part in ('Travis', 'Can you move it?', 'Open in Slack', 'Kit is checking if this needs you'):
             self.assertIn(part, output[2])
+        self.assertNotIn('Can you move it?', output[3])
 
     def test_search_shows_a_matching_ticket_less_session(self):
         output = run_page_js(self.TABLE_FIXTURE + """
