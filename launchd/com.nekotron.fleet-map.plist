@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+Starts the fleet map server at login. Run ./install.sh first. To install, from the repo root:
+  sed "s|__HOME__|$HOME|g" launchd/com.nekotron.fleet-map.plist > ~/Library/LaunchAgents/com.nekotron.fleet-map.plist
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.nekotron.fleet-map.plist
+Then `fleet-map` opens the running server.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.nekotron.fleet-map</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/env</string>
+		<string>python3</string>
+		<string>-u</string>
+		<string>-m</string>
+		<string>fleetmap.server</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PYTHONPATH</key>
+		<string>__HOME__/.config/kitty</string>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/Applications/Orca.app/Contents/Resources/bin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<!-- Kit's runner and the kitty tabs that the map opens must outlive the server. -->
+	<key>AbandonProcessGroup</key>
+	<true/>
+	<!-- stdout holds the launch key. -->
+	<key>StandardOutPath</key>
+	<string>/dev/null</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/.config/nekotron/fleet-map.log</string>
+</dict>
+</plist>

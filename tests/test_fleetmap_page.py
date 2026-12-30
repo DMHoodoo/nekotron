@@ -385,6 +385,54 @@ console.log(JSON.stringify({titles: rows.map(row => text(row.children[1])), firs
         self.assertIn('1 Kit item only closes a finished ticket', output['fold'])
         self.assertEqual(output['tab'], 'Needs you 4')
 
+    KIT_FIXTURE = """
+const ask = (name, extra = {}) => Object.assign({type: 'handoff-booking', status: 'awaiting-approval', thread_ts: name, lead_id: null,
+  approval_id: 'D1:' + name, ask: 'Move it?', title: name, at: new Date(now * 1000).toISOString(), link: 'https://glow.slack.com/archives/D1/p1'}, extra);
+const posted = [];
+request = async (path, body) => { if (body) posted.push([body.thread_ts, body.answer, body.text, body.token]); return body ? {ok: true, woke: body.thread_ts !== 'two'} : {token: 'tok'}; };
+const load_kit = (mine, done = []) => { load([]); snapshot.kit = {last_run: now, listener_at: now, every_minutes: 30, others: 0, mine, done}; render(); };
+const rows = () => descendants($('needs')).filter(el => el.className === 'need-row');
+const press = (row, name) => descendants(row).find(el => el.tagName === 'button' && text(el) === name).click();
+const tick = () => new Promise(done => setTimeout(done, 10));
+$('needs').querySelectorAll = tag => descendants($('needs')).filter(el => el.tagName === tag);
+"""
+
+    def test_kit_row_answers_on_the_map_and_shows_working_then_the_result(self):
+        output = self.run_async(self.KIT_FIXTURE + '''
+load_kit([ask('one', {override: true, detail: '<b>Full</b> ask'}), ask('two'), ask('bare', {approval_id: null})]);
+const before = rows().map(buttons);
+press(rows()[0], 'Details');
+const detail = [text(byClass(rows()[0], 'need-detail')[0]), links(rows()[0]).map(l => l[0])];
+press(rows()[1], 'Change…');
+const input = () => descendants($('needs')).find(el => el.tagName === 'input');
+input().value = 'Friday'; input().listeners.input(); render();
+const kept = input().value;
+press(rows()[0], 'Yes'); await tick();
+input().listeners.keydown({key: 'Enter'}); await tick();
+const after = rows().map(text), count = $('view-needs').textContent;
+load_kit([], [{title: 'one', result: 'Done: moved', at: new Date(now * 1000).toISOString()}]);
+console.log(JSON.stringify({before, detail, kept, posted, after, count, done: rows().map(text), tab: $('view-needs').textContent}));
+''')
+        self.assertEqual(output['before'], [['Yes', 'No', 'Override', 'Change…', 'Details'], ['Yes', 'No', 'Change…'], []])
+        self.assertIn('<b>Full</b> ask', output['detail'][0])
+        self.assertEqual(output['detail'][1], ['Open in Slack'])
+        self.assertEqual(output['kept'], 'Friday')
+        self.assertEqual(output['posted'], [['one', 'yes', '', 'tok'], ['two', 'edit', 'Friday', 'tok']])
+        self.assertIn('Kit is working on it', output['after'][0])
+        self.assertIn('Kit did not start', output['after'][1])
+        self.assertEqual(output['count'], 'Needs you 1')
+        self.assertIn('Done: moved', output['done'][0])
+        self.assertEqual(output['tab'], 'Needs you 0')
+
+    def test_close_both_sends_yes_for_each_close_only_ask(self):
+        output = self.run_async(self.KIT_FIXTURE + '''
+load_kit([ask('a', {closeOnly: true}), ask('b', {closeOnly: true}), ask('c')]);
+const fold = () => $('needs').children.find(el => el.tagName === 'details');
+press(fold().children[0], 'Close both'); await tick();
+console.log(JSON.stringify({posted, buttons: buttons(fold().children[0])}));
+''')
+        self.assertEqual(output, {'posted': [['a', 'yes', '', 'tok'], ['b', 'yes', '', 'tok']], 'buttons': []})
+
     def test_needs_you_is_the_first_view_and_search_opens_tickets(self):
         output = run_page_js(self.TICKET_FIXTURE + '''
 load([mk('a', 'idle')]);

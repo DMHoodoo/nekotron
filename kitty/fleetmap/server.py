@@ -17,7 +17,8 @@ from .model import Collector
 from .orca import OrcaClient
 from .projection import STAGES
 from .signals import ReadyPrs
-from .tickets import CHIEF_BRIEF, CHIEF_TAKE, CHIEF_TITLE, chief_node, followup_prompt, kit_card, kit_items, start_dir, start_prompt
+from .tickets import (CHIEF_BRIEF, CHIEF_TAKE, CHIEF_TITLE, KIT_ASK_KEY, chief_node, followup_prompt, kit_answer,
+                      kit_ask, kit_card, kit_items, kit_wake, start_dir, start_prompt)
 from .providers import providers_from_config
 
 
@@ -34,8 +35,6 @@ class _Handler(BaseHTTPRequestHandler):
         if not super().parse_request():
             return False
         fleet = self.server.fleet
-        with fleet._lock:
-            fleet._last_request = time.monotonic()
         self.route = urlsplit(self.path)
         self.query = parse_qs(self.route.query)
         candidates = self.query.get('key', []) + [self.headers.get('X-Fleet-Key', '')]
@@ -124,6 +123,13 @@ class _Handler(BaseHTTPRequestHandler):
             except Exception as error:
                 result = {'ok': False, 'error': str(error)}
             self._json(result)
+        elif self.route.path == '/api/confirm-answer':
+            try:
+                item = kit_ask({key: self.query.get(key, [None])[0] for key in KIT_ASK_KEY})
+                result = {'token': fleet.confirm_destination(self._answer_destination(item))}
+            except Exception as error:
+                result = {'ok': False, 'error': str(error)}
+            self._json(result)
         elif self.route.path == '/api/confirm-ticket':
             try:
                 ticket = self._ticket(self.query.get('gid', [''])[0])
@@ -165,6 +171,19 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(result)
         else:
             self._json({'ok': False, 'error': 'Not found'}, status=404)
+
+    @staticmethod
+    def _answer_destination(item):
+        return ('answer', *(item.get(key) for key in KIT_ASK_KEY))
+
+    def _answer(self, body):
+        """Save Hassan's answer to one Kit ask, then wake Kit."""
+        fleet = self.server.fleet
+        with fleet._answer_lock:
+            item = kit_ask(body)
+            fleet.validate_destination(body.get('token'), self._answer_destination(item))
+            kit_answer(item, body.get('answer'), body.get('text', ''))
+        return {'ok': True, 'woke': kit_wake(item, body.get('answer'))}
 
     def _supported(self, gid):
         ticket = self._ticket(gid)
@@ -251,7 +270,7 @@ class _Handler(BaseHTTPRequestHandler):
         # Authentication precedes body reads and all side effects.
         fleet = self.server.fleet
         if self.route.path not in ('/api/action', '/api/assign', '/api/promote', '/api/ticket',
-                                   '/api/move', '/api/stage', '/api/broadcast', '/api/open-plan'):
+                                   '/api/move', '/api/stage', '/api/broadcast', '/api/open-plan', '/api/answer'):
             self._json({'ok': False, 'error': 'Not found'}, status=404)
             return
         try:
@@ -280,6 +299,8 @@ class _Handler(BaseHTTPRequestHandler):
                 else:
                     output = getattr(fleet.actions, action)(*args)
                     result = {'ok': True, 'output': output or ''}
+            elif self.route.path == '/api/answer':
+                result = self._answer(body)
             elif self.route.path == '/api/ticket':
                 result = self._write_ticket(body)
             elif self.route.path in ('/api/promote', '/api/move', '/api/stage'):
@@ -339,17 +360,17 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class FleetMapServer:
-    def __init__(self, collector, actions, *, page_path=PAGE, idle_minutes=30, poll_seconds=3):
-        if idle_minutes <= 0 or poll_seconds <= 0:
-            raise ValueError('idle_minutes and poll_seconds must be positive')
+    def __init__(self, collector, actions, *, page_path=PAGE, poll_seconds=3):
+        if poll_seconds <= 0:
+            raise ValueError('poll_seconds must be positive')
         self.collector = collector
         self.actions = actions
         self.page_path = Path(page_path)
         self.config_path = getattr(collector, 'config_path', CONFIG_PATH)
         self.poll_seconds = poll_seconds
-        self._idle_seconds = idle_minutes * 60
         self._lock = threading.Lock()
         self._assign_lock = threading.Lock()
+        self._answer_lock = threading.Lock()
         self._confirm_lock = threading.Lock()
         self._confirmations = {}
         self._lifecycle_lock = threading.Lock()
@@ -424,14 +445,6 @@ class FleetMapServer:
             if self._stopped.wait(max(0, deadline - time.monotonic())):
                 return
 
-    def _watch_idle(self):
-        while not self._stopped.wait(min(1, self._idle_seconds / 4)):
-            with self._lock:
-                expired = time.monotonic() - self._last_request >= self._idle_seconds
-            if expired:
-                self.stop()
-                return
-
     def _write_info(self):
         self._info_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = None
@@ -461,10 +474,8 @@ class FleetMapServer:
             except Exception:
                 self._http.server_close()
                 raise
-            self._last_request = time.monotonic()
             threading.Thread(target=self._refresh, name='fleetmap-collector', daemon=True).start()
             threading.Thread(target=self._refresh_slow, name='fleetmap-probes', daemon=True).start()
-            threading.Thread(target=self._watch_idle, name='fleetmap-idle', daemon=True).start()
             return self._http.server_port, self.key
 
     def serve_forever(self):

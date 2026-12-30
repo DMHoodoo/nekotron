@@ -4,7 +4,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timezone
+import subprocess
+from datetime import datetime, timedelta, timezone
 
 # First match wins; case-insensitive on the ticket name.
 SUPPORT_KINDS = (
@@ -114,12 +115,110 @@ def kit_items(gid):
 KIT_DIR = os.path.expanduser('~/.glow/help-desk')
 KIT_WAITING = ('awaiting-approval', 'awaiting-token', 'needs-info', 'blocked')
 KIT_MINE = ('awaiting-approval', 'awaiting-token')
-KIT_FIELDS = ('type', 'status', 'at', 'title', 'ask', 'rec', 'due', 'closeOnly')
+KIT_FIELDS = ('type', 'status', 'at', 'title', 'ask', 'rec', 'due', 'closeOnly',
+              'thread_ts', 'lead_id', 'approval_id', 'override', 'detail')
+KIT_ANSWERS = ('yes', 'no', 'override', 'edit')
+KIT_ASK_KEY = ('thread_ts', 'lead_id', 'approval_id', 'ask')
+KIT_TICK = os.path.expanduser('~/.claude/skills/glow-help-desk/scripts/kit_tick.sh')
+KIT_RESULT_FOR = timedelta(hours=1)
+
+
+def _kit_dir():
+    return os.environ.get('HELP_DESK_DIR') or KIT_DIR
+
+
+def _jsonl(path):
+    """The objects of a JSONL file; a missing file or a bad line is skipped."""
+    try:
+        with open(path, encoding='utf-8') as lines:
+            for line in lines:
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, dict):
+                    yield item
+    except OSError:
+        return
+
+
+def _kit_latest():
+    latest = {}
+    for item in _jsonl(os.environ.get('HELP_DESK_LEDGER') or os.path.join(_kit_dir(), 'ledger.jsonl')):
+        try:
+            latest[(item['thread_ts'], item.get('lead_id'))] = item
+        except (KeyError, TypeError):
+            continue
+    return latest
+
+
+def _waits_on_hassan(item):
+    # A needs-info item waits on Hassan while it holds an ask, then on the requester.
+    return item.get('status') in KIT_MINE or (item.get('status') == 'needs-info' and bool(item.get('ask')))
+
+
+def _time(value):
+    try:
+        at = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo else None
+
+
+def _answered(item, answers):
+    """An answer to this exact ask that Kit has not acted on: the ledger item has not changed since."""
+    for answer in reversed(answers):
+        if all(answer.get(key) == item.get(key) for key in KIT_ASK_KEY):
+            at, changed = _time(answer.get('at')), _time(item.get('at'))
+            return item.get('status') == 'approved' or changed is None or (at is not None and changed <= at)
+    return False
+
+
+def _answers():
+    return list(_jsonl(os.path.join(_kit_dir(), 'answers.jsonl')))
+
+
+def kit_ask(ask):
+    """The open ledger item that holds exactly this ask and has no pending answer, else ValueError."""
+    item = _kit_latest().get((ask.get('thread_ts'), ask.get('lead_id')))
+    if (not item or not _waits_on_hassan(item) or not item.get('ask') or not item.get('approval_id')
+            or any(item.get(key) != ask.get(key) for key in KIT_ASK_KEY)):
+        raise ValueError('The ask changed. Read it again.')
+    if _answered(item, _answers()):
+        raise ValueError('This ask already has an answer.')
+    return item
+
+
+def kit_answer(item, answer, text):
+    """Append one line to answers.jsonl. The caller holds a lock across kit_ask and this."""
+    if answer not in KIT_ANSWERS or (answer == 'override' and item.get('override') is not True):
+        raise ValueError('Unknown answer')
+    if not isinstance(text, str) or (answer == 'edit' and not text.strip()):
+        raise ValueError('Enter the change')
+    line = dict({key: item.get(key) for key in KIT_ASK_KEY}, answer=answer,
+                text=text.strip() if answer == 'edit' else '', at=datetime.now(timezone.utc).isoformat())
+    os.makedirs(_kit_dir(), mode=0o700, exist_ok=True)
+    fd = os.open(os.path.join(_kit_dir(), 'answers.jsonl'), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(fd, 'a', encoding='utf-8') as output:
+        os.fchmod(fd, 0o600)
+        output.write(json.dumps(line, ensure_ascii=False) + '\n')
+
+
+def kit_wake(item, answer):
+    """Run one Kit tick now. False when it did not start; the timed poll then reads the answer."""
+    reason = (f' Woken by a fleet map answer ({answer}) for thread {item["thread_ts"]}, lead {item.get("lead_id")};'
+              ' read it in ~/.glow/help-desk/answers.jsonl first.')
+    try:
+        return subprocess.run(['/bin/bash', os.environ.get('KIT_TICK') or KIT_TICK, reason], timeout=30,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def kit_card():
     """Kit's headless runner at a glance: last run, running, listener, the items that wait on Hassan, and a count of the rest. Read only."""
-    folder = os.environ.get('HELP_DESK_DIR') or KIT_DIR
+    folder = _kit_dir()
 
     def mtime(name):
         try:
@@ -132,25 +231,19 @@ def kit_card():
             last_run = int(file.read().strip())
     except (OSError, ValueError):
         last_run = None
-    latest = {}
-    try:
-        with open(os.environ.get('HELP_DESK_LEDGER') or os.path.join(folder, 'ledger.jsonl'), encoding='utf-8') as lines:
-            for line in lines:
-                try:
-                    item = json.loads(line)
-                    latest[(item['thread_ts'], item.get('lead_id'))] = item
-                except (ValueError, KeyError, TypeError):
-                    continue
-    except OSError:
-        pass
-    open_items = [item for item in latest.values() if isinstance(item, dict) and item.get('status') in KIT_WAITING]
-    # A needs-info item waits on Hassan while it holds an ask, then on the requester.
-    mine = [dict({key: item.get(key) for key in KIT_FIELDS}, link=kit_link(item))
-            for item in open_items if item.get('status') in KIT_MINE
-            or (item.get('status') == 'needs-info' and item.get('ask'))]
+    latest, answers = _kit_latest(), _answers()
+    open_items = [item for item in latest.values() if item.get('status') in KIT_WAITING]
+    # An answered item stays on the list while Kit applies it, although its status is `approved`.
+    mine = [dict({key: item.get(key) for key in KIT_FIELDS}, link=kit_link(item), working=_answered(item, answers))
+            for item in latest.values()
+            if _waits_on_hassan(item) or (item.get('status') == 'approved' and _answered(item, answers))]
+    since = datetime.now(timezone.utc) - KIT_RESULT_FOR
+    done = [{key: item.get(key) for key in ('title', 'type', 'result', 'at')}
+            for item in latest.values() if item.get('result') and not _waits_on_hassan(item)
+            and (_time(item.get('at')) or since) > since]
     return {'last_run': last_run, 'running': mtime('run.lock') is not None,
-            'listener_at': mtime('kit-listen.alive'), 'every_minutes': 30,
-            'mine': mine, 'others': len(open_items) - len(mine)}
+            'listener_at': mtime('kit-listen.alive'), 'every_minutes': 30, 'mine': mine, 'done': done,
+            'others': len(open_items) - sum(_waits_on_hassan(item) for item in open_items)}
 
 
 def kit_link(item):
