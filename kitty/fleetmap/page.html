@@ -851,6 +851,7 @@ function lastWords(node, question) {
   const parts = paragraphs(node), at = question ? askAt(parts) : parts.length;
   return plain([...parts.slice(Math.max(0, at - 2), at), ...parts.slice(at + 1)].join('\n\n'));
 }
+const doneRow = item => ({id: `kit:${item.type}:${item.title}`, it_at: item.at});
 function dismiss(node) {
   sentTo.delete(node.id);
   dismissed[node.id] = node.it_at;
@@ -880,8 +881,8 @@ function needItems() {
       token: item.status === 'awaiting-token', due: epochOf(item.due), at: epochOf(item.at), link: item.link, closeOnly: Boolean(item.closeOnly),
       kit: item, key: JSON.stringify(ASK_KEY.map(name => item[name])), working: Boolean(item.working)});
   }
-  for (const item of snapshot.kit?.done || [])
-    items.push({tag: 'Kit', title: item.title || (item.type || 'request').replace(/-/g, ' '), text: item.result, at: epochOf(item.at), done: true});
+  for (const item of (snapshot.kit?.done || []).filter(item => dismissed[doneRow(item).id] !== item.at))
+    items.push({result: doneRow(item), tag: 'Kit', title: item.title || (item.type || 'request').replace(/-/g, ' '), text: item.result, at: epochOf(item.at), done: true});
   for (const pr of snapshot.prs || [])
     items.push({tag: 'PR', title: `${pr.repo} #${pr.number}`, text: `${pr.title}: approved, checks pass`, at: epochOf(pr.at), link: pr.url});
   return items.sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity) || (a.at ?? 0) - (b.at ?? 0) || 0);
@@ -1018,6 +1019,7 @@ function needRow(entry) {
   if (entry.decision) actions = button('Open', () => showDecision(entry.decision));
   else if (entry.node) actions = sessionActions(entry, body);
   else if (entry.kit) actions = kitActions(entry, body);
+  else if (entry.result) actions = button('Dismiss', () => dismiss(entry.result));
   else if (entry.link) actions = link(entry.tag === 'PR' ? 'Open PR' : entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link);
   row.append(tag, html('strong', entry.title), body, ...(actions ? [actions] : []));
   return row;
