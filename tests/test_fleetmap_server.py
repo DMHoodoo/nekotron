@@ -792,6 +792,16 @@ class FleetMapHTTP(unittest.TestCase):
         self.assertFalse(answers.exists())
         self.assertTrue(self.answer('override')['ok'])
 
+    def test_a_finished_item_takes_a_follow_up_only(self):
+        answers = self.kit()
+        self.ledger(dict(self.item, status='done', result='Moved it.'))
+        self.assertFalse(self.answer('yes')['ok'])
+        self.assertFalse(answers.exists())
+        self.assertTrue(self.answer('edit', text='Tell Fiona too?')['ok'])
+        self.assertEqual(json.loads(answers.read_text())['text'], 'Tell Fiona too?')
+        kit = self.json_request('/api/state')['kit']
+        self.assertEqual([(row['result'], row['working']) for row in kit['done']], [('Moved it.', True)])
+
     def test_a_failed_wake_keeps_the_answer(self):
         answers = self.kit()
         os.environ['KIT_TICK'] = str(self.base / 'missing.sh')

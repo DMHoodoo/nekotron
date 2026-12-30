@@ -851,6 +851,7 @@ function lastWords(node, question) {
   const parts = paragraphs(node), at = question ? askAt(parts) : parts.length;
   return plain([...parts.slice(Math.max(0, at - 2), at), ...parts.slice(at + 1)].join('\n\n'));
 }
+const doneRow = item => ({id: `kit:${item.type}:${item.title}`, it_at: item.at});
 function dismiss(node) {
   sentTo.delete(node.id);
   dismissed[node.id] = node.it_at;
@@ -880,8 +881,8 @@ function needItems() {
       token: item.status === 'awaiting-token', due: epochOf(item.due), at: epochOf(item.at), link: item.link, closeOnly: Boolean(item.closeOnly),
       kit: item, key: JSON.stringify(ASK_KEY.map(name => item[name])), working: Boolean(item.working)});
   }
-  for (const item of snapshot.kit?.done || [])
-    items.push({tag: 'Kit', title: item.title || (item.type || 'request').replace(/-/g, ' '), text: item.result, at: epochOf(item.at), done: true});
+  for (const item of (snapshot.kit?.done || []).filter(item => dismissed[doneRow(item).id] !== item.at))
+    items.push({result: doneRow(item), kit: item, key: JSON.stringify(ASK_KEY.map(name => item[name])), working: Boolean(item.working), link: item.link, tag: 'Kit', title: item.title || (item.type || 'request').replace(/-/g, ' '), text: item.result, at: epochOf(item.at), done: true});
   for (const pr of snapshot.prs || [])
     items.push({tag: 'PR', title: `${pr.repo} #${pr.number}`, text: `${pr.title}: approved, checks pass`, at: epochOf(pr.at), link: pr.url});
   return items.sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity) || (a.at ?? 0) - (b.at ?? 0) || 0);
@@ -911,16 +912,16 @@ async function answerKit(entries, answer, text = '') {
 function kitActions(entry, body) {
   const item = entry.kit, actions = html('span', undefined, 'row-actions'), note = rowNotes.get(kitNote(entry));
   const slack = () => link(entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link);
-  if (!answered(entry) && item.ask && item.approval_id) {
-    actions.append(button('Yes', () => answerKit([entry], 'yes')), button('No', () => answerKit([entry], 'no')));
-    if (item.override === true) actions.append(button('Override', () => answerKit([entry], 'override')));
-    actions.append(button('Ask or change…', () => {
+  if (!answered(entry) && (entry.done || (item.ask && item.approval_id))) {
+    if (!entry.done) actions.append(button('Yes', () => answerKit([entry], 'yes')), button('No', () => answerKit([entry], 'no')));
+    if (!entry.done && item.override === true) actions.append(button('Override', () => answerKit([entry], 'override')));
+    actions.append(button(entry.done ? 'Follow up…' : 'Ask or change…', () => {
       editing.add(entry.key); render();
       [...$('needs').querySelectorAll('input')].find(field => field.dataset.node === entry.key)?.focus();
     }));
     if (editing.has(entry.key)) {
       const input = html('input');
-      input.setAttribute('placeholder', 'ask a question, or say what to change');
+      input.setAttribute('placeholder', entry.done ? 'ask a question, or say what to do next' : 'ask a question, or say what to change');
       input.setAttribute('aria-label', `Question or change for ${entry.title}`);
       input.dataset.node = entry.key;
       input.size = 40;
@@ -942,6 +943,7 @@ function kitActions(entry, body) {
       body.append(detail);
     }
   } else if (entry.link) actions.append(slack());
+  if (entry.result && !answered(entry)) actions.append(button('Dismiss', () => dismiss(entry.result)));
   if (note || entry.working)
     actions.append(statusNote(answered(entry) ? kitProgress(item) || note?.text || 'Kit is working on it' : note.text, note?.bad, answered(entry)));
   return actions;

@@ -166,6 +166,11 @@ def _time(value):
     return at if at.tzinfo else None
 
 
+def _finished(item):
+    """Kit ended this item with a result. Hassan can still write a follow-up on it."""
+    return item.get('status') == 'done' and bool(item.get('result'))
+
+
 def _answered(item, answers):
     """An answer to this exact ask that Kit has not acted on: the ledger item has not changed since."""
     for answer in reversed(answers):
@@ -182,7 +187,7 @@ def _answers():
 def kit_ask(ask):
     """The open ledger item that holds exactly this ask and has no pending answer, else ValueError."""
     item = _kit_latest().get((ask.get('thread_ts'), ask.get('lead_id')))
-    if (not item or not _waits_on_hassan(item) or not item.get('ask') or not item.get('approval_id')
+    if (not item or not (_finished(item) or (_waits_on_hassan(item) and item.get('ask') and item.get('approval_id')))
             or any(item.get(key) != ask.get(key) for key in KIT_ASK_KEY)):
         raise ValueError('The ask changed. Read it again.')
     if _answered(item, _answers()):
@@ -192,7 +197,7 @@ def kit_ask(ask):
 
 def kit_answer(item, answer, text):
     """Append one line to answers.jsonl. The caller holds a lock across kit_ask and this."""
-    if answer not in KIT_ANSWERS or (answer == 'override' and item.get('override') is not True):
+    if answer not in KIT_ANSWERS or (_finished(item) and answer != 'edit') or (answer == 'override' and item.get('override') is not True):
         raise ValueError('Unknown answer')
     if not isinstance(text, str) or (answer == 'edit' and not text.strip()):
         raise ValueError('Enter the change')
@@ -293,9 +298,9 @@ def kit_card():
             for item in latest.values()
             if _waits_on_hassan(item) or (item.get('status') == 'approved' and _answered(item, answers))]
     since = datetime.now(timezone.utc) - KIT_RESULT_FOR
-    done = [{key: item.get(key) for key in ('title', 'type', 'result', 'at')}
-            for item in latest.values() if item.get('result') and not _waits_on_hassan(item)
-            and (_time(item.get('at')) or since) > since]
+    done = [dict({key: item.get(key) for key in (*KIT_FIELDS, 'result')}, link=kit_link(item), working=_answered(item, answers))
+            for item in latest.values() if _finished(item)
+            and ((_time(item.get('at')) or since) > since or _answered(item, answers))]
     running = mtime('run.lock') is not None
     return {'last_run': last_run, 'running': running, 'run': kit_run() if running else None,
             'listener_at': mtime('kit-listen.alive'), 'every_minutes': 30, 'mine': mine, 'done': done,
