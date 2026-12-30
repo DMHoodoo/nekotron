@@ -5,7 +5,7 @@ import json
 import os
 import re
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 # First match wins; case-insensitive on the ticket name.
@@ -117,8 +117,10 @@ KIT_DIR = os.path.expanduser('~/.glow/help-desk')
 KIT_WAITING = ('awaiting-approval', 'awaiting-token', 'needs-info', 'blocked')
 KIT_MINE = ('awaiting-approval', 'awaiting-token')
 KIT_FIELDS = ('type', 'status', 'at', 'title', 'ask', 'rec', 'due', 'closeOnly',
-              'thread_ts', 'lead_id', 'approval_id', 'override', 'detail', 'reply')
+              'thread_ts', 'lead_id', 'approval_id', 'override', 'detail', 'reply', 'draft')
 KIT_ANSWERS = ('yes', 'no', 'override', 'edit')
+KIT_REPLY = 'reply-owed'  # a Slack message to Hassan with no answer: he sends its draft or skips it
+KIT_SEND_FROM = date(2027, 1, 6)  # the map only shows drafts before this day
 KIT_ASK_KEY = ('thread_ts', 'lead_id', 'approval_id', 'ask')
 KIT_TICK = os.path.expanduser('~/.claude/skills/glow-help-desk/scripts/kit_tick.sh')
 KIT_RESULT_FOR = timedelta(hours=1)
@@ -143,9 +145,25 @@ def _jsonl(path):
         return
 
 
+def _kit_ledger():
+    return os.environ.get('HELP_DESK_LEDGER') or os.path.join(_kit_dir(), 'ledger.jsonl')
+
+
+def _append(path, line):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(fd, 'a', encoding='utf-8') as output:
+        os.fchmod(fd, 0o600)
+        output.write(json.dumps(line, ensure_ascii=False) + '\n')
+
+
+def _can_send(item):
+    return item.get('type') == KIT_REPLY and bool(item.get('draft')) and date.today() >= KIT_SEND_FROM
+
+
 def _kit_latest():
     latest = {}
-    for item in _jsonl(os.environ.get('HELP_DESK_LEDGER') or os.path.join(_kit_dir(), 'ledger.jsonl')):
+    for item in _jsonl(_kit_ledger()):
         try:
             latest[(item['thread_ts'], item.get('lead_id'))] = item
         except (KeyError, TypeError):
@@ -196,18 +214,24 @@ def kit_ask(ask):
 
 
 def kit_answer(item, answer, text):
-    """Append one line to answers.jsonl. The caller holds a lock across kit_ask and this."""
-    if answer not in KIT_ANSWERS or (_finished(item) and answer != 'edit') or (answer == 'override' and item.get('override') is not True):
+    """Save one answer; True when Kit has work to do. The caller holds a lock across kit_ask and this."""
+    now = datetime.now(timezone.utc).isoformat()
+    if item.get('type') == KIT_REPLY and not _finished(item):
+        if answer == 'skip':
+            _append(_kit_ledger(), dict(item, status='superseded', ask=None, note='Skipped by Hassan on the fleet map', at=now))
+            return False
+        if answer != 'send' or not _can_send(item):
+            raise ValueError('The map cannot send this reply')
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError('Enter the reply')
+    elif answer not in KIT_ANSWERS or (_finished(item) and answer != 'edit') or (answer == 'override' and item.get('override') is not True):
         raise ValueError('Unknown answer')
     if not isinstance(text, str) or (answer == 'edit' and not text.strip()):
         raise ValueError('Enter the change')
     line = dict({key: item.get(key) for key in KIT_ASK_KEY}, answer=answer,
-                text=text.strip() if answer == 'edit' else '', at=datetime.now(timezone.utc).isoformat())
-    os.makedirs(_kit_dir(), mode=0o700, exist_ok=True)
-    fd = os.open(os.path.join(_kit_dir(), 'answers.jsonl'), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    with os.fdopen(fd, 'a', encoding='utf-8') as output:
-        os.fchmod(fd, 0o600)
-        output.write(json.dumps(line, ensure_ascii=False) + '\n')
+                text=text.strip() if answer in ('edit', 'send') else '', at=now)
+    _append(os.path.join(_kit_dir(), 'answers.jsonl'), line)
+    return True
 
 
 def kit_wake(item, answer):
@@ -294,7 +318,7 @@ def kit_card():
     latest, answers = _kit_latest(), _answers()
     open_items = [item for item in latest.values() if item.get('status') in KIT_WAITING]
     # An answered item stays on the list while Kit applies it, although its status is `approved`.
-    mine = [dict({key: item.get(key) for key in KIT_FIELDS}, link=kit_link(item), working=_answered(item, answers))
+    mine = [dict({key: item.get(key) for key in KIT_FIELDS}, link=kit_link(item), working=_answered(item, answers), can_send=_can_send(item))
             for item in latest.values()
             if _waits_on_hassan(item) or (item.get('status') == 'approved' and _answered(item, answers))]
     since = datetime.now(timezone.utc) - KIT_RESULT_FOR
