@@ -79,6 +79,13 @@ input[type=checkbox] { width: auto; }
 .need-row { display: grid; grid-template-columns: 90px minmax(120px, 220px) minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid #5a3a22; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
 .need-row > * { min-width: 0; overflow-wrap: anywhere; }
 #needs a { color: #acc8ff; }
+.kit-cat {
+  display: inline-block; width: 48px; height: 32px; margin-right: 6px; vertical-align: middle; image-rendering: pixelated;
+  background: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAAAgCAYAAABEmHeFAAABjUlEQVR42u3awa0CIRCAYTrw4sWLlViJRViERXj2YgcWYREWYQcqJiZmAws7wwKz/pNM4nu67jcgQkDnCIIgCIIgiBbxvOyev5n7HH78S/C7EHD42EoH4McvKuBxPH1yOGKHz+HHvzS/C6FjuWR/qzppfz5A+PG3KWAKPmWz7u/9y2fx7c8HCD/+zgrYX/eftNoB+A35axeZM1o9frNeZY1i/Pg1/v6WQPez7TUoflP+PqYwj46lhSkYv21/qZGSe302/p3fAw0/pfnEj7+0f1IB/jW3wzY4zaT+LyliFI4ffwH/5GlHWkDotxtja7hfuLYQ/PiT/txf12kLSBYhnE7x41ctx6beQJvSNSB+/HP4nRod2YKqfUKHH/+8+6zSrLQ3ix9/+UI08EAh1feL8eMvUkyBEdz08AQ//trH0D2dJuLHLw6/HeUz9ncMmboOP34LfjHESgfgx08H4MdPB+DHTwfgxz8Oaf0+f9cBwnbs1Wuq/b831d681Pto75vrkF7XS3/06rXe/gRhNl6enu/aCrl2swAAAABJRU5ErkJggg==");
+  animation: kit-cat .6s steps(4) infinite;
+}
+@keyframes kit-cat { to { background-position-x: -192px; } }
+@media (prefers-reduced-motion: reduce) { .kit-cat { animation: none; } }
 .need-detail { white-space: pre-wrap; margin-top: 6px; }
 #needs summary button { margin-left: 8px; padding: 3px 8px; }
 #all-sessions { padding-left: 18px; }
@@ -915,8 +922,17 @@ function kitActions(entry, body) {
       body.append(detail);
     }
   } else if (entry.link) actions.append(slack());
-  if (note || entry.working)
-    actions.append(html('span', note ? note.text : 'Kit is working on it', note?.bad ? 'row-note bad' : 'row-note muted'));
+  if (note || entry.working) {
+    const status = html('span', undefined, note?.bad ? 'row-note bad' : 'row-note muted');
+    if (answered(entry) && !note?.bad) {
+      const cat = html('span', undefined, 'kit-cat');
+      cat.setAttribute('aria-hidden', 'true');
+      cat.style.animationDelay = `-${Date.now() % 600}ms`; // Each poll redraws the row: keep the walk in step.
+      status.append(cat);
+    }
+    status.append(note ? note.text : 'Kit is working on it');
+    actions.append(status);
+  }
   return actions;
 }
 const needNote = node => `${node.id}:${node.it_at}`;
