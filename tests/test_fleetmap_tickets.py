@@ -197,6 +197,28 @@ class KitCardTest(unittest.TestCase):
             rows = kit_card()['inbox']
         self.assertEqual([(row['ts'], row['reading']) for row in rows], [('2.2', True), ('3.3', False)])
 
+    def test_the_card_names_what_kit_is_on_and_what_waits(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        files = {
+            'run.lock': '', 'timed-due': '',
+            'inbox.jsonl': json.dumps({'ts': '1221939052312943', 'title': 'Hassan', 'text': 'Live feed'}) + '\n'
+                           + json.dumps({'ts': '5.5', 'title': 'Travis', 'text': 'Can you\nmove it?'}) + '\n',
+            'ledger.jsonl': json.dumps({'thread_ts': '1.2', 'lead_id': None, 'status': 'done', 'title': 'ACME'}) + '\n'
+                            + json.dumps({'thread_ts': '1.2', 'lead_id': 'L2', 'status': 'done', 'title': 'OTHER'}) + '\n',
+            'kit-run.log': '2026-01-01T00:00:00Z run: Woken by a new Asana ticket: untaken triage ticket 1221939052312943; handle it per step 13.\nSome notes\n',
+            'queue': ' Woken by a fleet map answer (yes) for thread 1.2, lead None; read it first.\n'
+                     ' Woken by a new message in channel C1, ts 5.5, thread none; read it.\n'
+                     ' Woken by a new message in channel C1, ts 6.6, thread 1.2; read it.\n'
+                     ' Woken by a new message in channel C1, ts 7.7, thread 9.9; read it.\n'}
+        for name, text in files.items():
+            with open(os.path.join(folder, name), 'w') as file:
+                file.write(text)
+        with patch.dict(os.environ, {'HELP_DESK_DIR': folder, 'HELP_DESK_LEDGER': '', 'KIT_SESSIONS': folder}):
+            card = kit_card()
+        self.assertEqual(card['run']['on'], ['New ticket: Live feed'])
+        self.assertEqual(card['waiting'], ['Your answer: ACME', 'Travis: Can you move it?', 'Slack reply: OTHER', 'A new Slack message', 'The 30-minute check'])
+
     def test_missing_folder_gives_an_empty_card(self):
         with patch.dict(os.environ, {'HELP_DESK_DIR': '/nonexistent/kit', 'HELP_DESK_LEDGER': ''}):
             card = kit_card()

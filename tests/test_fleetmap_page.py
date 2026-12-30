@@ -343,7 +343,7 @@ load([mk('a', 'attention')]);
 snapshot.kit = {last_run: now, running: false, listener_at: now, every_minutes: 30, others: 0, done: [], mine: [],
   inbox: [{ts: '1.1', title: 'Travis', text: 'Can you move it?', link: 'https://x.slack.com/archives/C1/p11', at: new Date(now * 1000).toISOString(), reading: true}]};
 render();
-const shown = $('needs').children.slice(0, 3).map(text);
+const shown = $('needs').children.map(text).filter(line => !line.startsWith('Kit: ')).slice(0, 3);
 descendants($('needs')).find(el => el.tagName === 'button' && text(el) === 'Dismiss').click();
 render();
 console.log(JSON.stringify([...shown, text($('needs'))]));
@@ -404,6 +404,17 @@ console.log(JSON.stringify([...first, text(rows()[0])]));
         self.assertIn('Read the lead\n2m so far · usually 1m to 3m', output[0])
         self.assertIn('Next in line', output[1])
         self.assertIn('longer than usual', output[2])
+
+    def test_the_kit_line_says_what_kit_is_on_and_opens_to_the_queue(self):
+        output = run_page_js(self.TICKET_FIXTURE + '''
+load([]);
+snapshot.kit = {running: true, last_run: now, listener_at: now, every_minutes: 30, others: 0, done: [], mine: [], waiting: ['Your answer: ACME', 'The 30-minute check'],
+  run: {started: now - 120, reason: '', on: ['New ticket: Live feed'], step: 'Read the lead', usual: [65, 160]}};
+render(); const fold = $('needs').children[1];
+console.log(JSON.stringify([text(fold.children[0]), fold.children[1].children.map(text)]));
+''')
+        self.assertEqual(output, ['Kit: New ticket: Live feed · Read the lead · 2m so far · usually 1m to 3m · 2 next in line',
+                                  ['Now: New ticket: Live feed', 'Your answer: ACME', 'The 30-minute check']])
 
     def test_a_session_row_shows_the_draft_then_the_work_then_the_reply(self):
         output = self.run_async(self.KIT_FIXTURE + '''

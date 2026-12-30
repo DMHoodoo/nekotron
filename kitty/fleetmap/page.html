@@ -221,7 +221,7 @@ let assignmentChoices = '';
 let selectedContext = null;
 let overlayVersion = 0;
 let searchQuery = '', workType = '', showBacklog = false, tableSignature = '', needsSignature = '', sessionsSignature = '';
-let view = 'needs', closingOpen = false, dismissed = {};
+let view = 'needs', closingOpen = false, kitOpen = false, dismissed = {};
 try { dismissed = JSON.parse(localStorage['fleetmap.dismissed'] || '{}') || {}; } catch (_) {}
 const rowNotes = new Map(), drafts = new Map(), editing = new Set(), openDetails = new Set(), sentTo = new Map();
 let pendingTicket = null;
@@ -980,9 +980,11 @@ function kitProgress(item, now = Date.now() / 1000) {
   const run = snapshot.kit?.running && snapshot.kit.run;
   if (!run) return '';
   if (run.reason.includes('Woken') && !run.reason.includes(item.thread_ts)) return 'Next in line. Kit is on another item.';
+  return `${run.step || 'Kit is starting'}\n${kitPace(run, now)}`;
+}
+function kitPace(run, now) {
   const spent = Math.max(0, now - run.started), usual = run.usual;
-  const pace = !usual ? '' : spent > usual[1] ? ' · longer than usual' : ` · usually ${mins(usual[0])} to ${mins(usual[1])}`;
-  return `${run.step || 'Kit is starting'}\n${mins(spent)} so far${pace}`;
+  return `${mins(spent)} so far${!usual ? '' : spent > usual[1] ? ' · longer than usual' : ` · usually ${mins(usual[0])} to ${mins(usual[1])}`}`;
 }
 function statusNote(text, bad, busy) {
   const status = html('span', undefined, bad ? 'row-note bad' : 'row-note muted');
@@ -1060,7 +1062,10 @@ function needRow(entry) {
   return row;
 }
 function kitLine(kit, now = Date.now() / 1000) {
-  if (kit.running) return 'running now';
+  if (kit.running) {
+    const {run} = kit, on = run?.on || [];
+    return run ? [`${on[0] || 'working'}${on.length > 1 ? ` and ${on.length - 1} more` : ''}`, run.step || 'starting', kitPace(run, now)].join(' · ') : 'running now';
+  }
   if (kit.last_run == null) return 'no run yet';
   const next = Math.max(0, kit.last_run + kit.every_minutes * 60 - now);
   const listener = kit.listener_at == null || now - kit.listener_at > 600 ? ' · listener down' : '';
@@ -1079,16 +1084,27 @@ function groupedNeeds(entries) {
   const groups = NEED_GROUPS.map(name => [name, entries.filter(entry => needGroup(entry) === name)]).filter(([, rows]) => rows.length);
   return groups.flatMap(([name, rows]) => [...(groups.length > 1 ? [html('h3', `${name} · ${rows.length}`)] : []), ...rows.map(needRow)]);
 }
+// Kit's status under the heading. It opens to the full list of what Kit is on and what waits, in order.
+function kitStatus(line, kit) {
+  const on = kit.running && kit.run?.on || [], waiting = kit.waiting || [];
+  if (on.length < 2 && !waiting.length) return html('p', line, 'muted');
+  const fold = html('details', undefined, 'muted'), list = html('ol');
+  fold.open = kitOpen;
+  fold.addEventListener('toggle', () => { kitOpen = fold.open; });
+  list.append(...on.map(name => html('li', `Now: ${name}`)), ...waiting.map(name => html('li', name)));
+  fold.append(html('summary', line), list);
+  return fold;
+}
 function renderNeeds() {
   const all = needItems(), open = all.filter(entry => !entry.closeOnly), closing = all.filter(entry => entry.closeOnly), kit = snapshot.kit;
   const count = openNeeds().length;
-  const line = kit ? `Kit: ${kitLine(kit)}${kit.others ? ` · ${kit.others} waiting on others` : ''}` : '';
-  const signature = JSON.stringify([line, [...editing], [...openDetails], all.map(({node, ...entry}) =>
+  const line = kit ? `Kit: ${kitLine(kit)}${kit.waiting?.length ? ` · ${kit.waiting.length} next in line` : ''}${kit.others ? ` · ${kit.others} waiting on others` : ''}` : '';
+  const signature = JSON.stringify([line, kit?.run?.on, kit?.waiting, [...editing], [...openDetails], all.map(({node, ...entry}) =>
     [entry, dueLabel(entry.due), node?.id, node?.it_at, node && rowNotes.get(needNote(node)), entry.kit && rowNotes.get(kitNote(entry)), entry.kit && answered(entry) && kitProgress(entry.kit)])]);
   if (needsSignature === signature) return;
   needsSignature = signature;
   const active = document.activeElement, typing = active?.dataset?.node, caret = active?.selectionStart;
-  const parts = [html('h2', `Needs you · ${count}`), ...groupedNeeds(open)];
+  const parts = [html('h2', `Needs you · ${count}`), ...(line ? [kitStatus(line, kit)] : []), ...groupedNeeds(open)];
   if (!open.length) parts.push(html('p', 'Nothing needs you.', 'muted'));
   if (closing.length) {
     const fold = html('details');
@@ -1103,7 +1119,6 @@ function renderNeeds() {
     fold.append(summary, ...closing.map(needRow));
     parts.push(fold);
   }
-  if (line) parts.push(html('p', line, 'muted'));
   $('needs').replaceChildren(...parts);
   if (!typing) return;
   const input = [...$('needs').querySelectorAll('input, textarea')].find(item => item.dataset.node === typing);
