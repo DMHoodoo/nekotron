@@ -162,6 +162,29 @@ class KitCardTest(unittest.TestCase):
         self.assertIsNone(card['mine'][0]['ask'])
         self.assertEqual(card['others'], 1)
 
+    def test_the_card_of_a_running_kit_has_its_step_and_usual_time(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        os.mkdir(os.path.join(folder, 'run.lock'))
+        log = ''.join(f'2026-01-01T00:{m:02}:00Z run: poll\nnotes\n2026-01-01T00:{m:02}:{m + 10}Z done rc=0\n' for m in range(10))
+        with open(os.path.join(folder, 'kit-run.log'), 'w') as file:
+            file.write(log + '2026-01-01T01:00:00Z run: Woken for thread 1.2\n')
+        call = lambda name, **data: json.dumps({'message': {'content': [{'type': 'tool_use', 'name': name, 'input': data}]}}) + '\n'
+        with open(os.path.join(folder, 'kit.jsonl'), 'w') as file:
+            file.write('"You are Kit, the Glow help desk bot."\n' + call('Bash', description='Read the lead') + '{"message": "tool_use"}\n')
+        with open(os.path.join(folder, 'mine.jsonl'), 'w') as file:
+            file.write(call('Bash', description='Not Kit'))
+        with patch.dict(os.environ, {'HELP_DESK_DIR': folder, 'HELP_DESK_LEDGER': '', 'KIT_SESSIONS': folder}):
+            run = kit_card()['run']
+            with open(os.path.join(folder, 'kit.jsonl'), 'a') as file:
+                file.write(call('mcp__claude_ai_Slack__slack_read_thread'))
+            later = kit_card()['run']['step']
+            with open(os.path.join(folder, 'kit-run.log'), 'a') as file:
+                file.write('2026-01-01T01:01:00Z done rc=0\n')
+            self.assertIsNone(kit_card()['run'])
+        self.assertEqual((run['step'], run['usual'], later), ('Read the lead', [15.0, 19.0], 'Reading Slack'))
+        self.assertIn('thread 1.2', run['reason'])
+
     def test_missing_folder_gives_an_empty_card(self):
         with patch.dict(os.environ, {'HELP_DESK_DIR': '/nonexistent/kit', 'HELP_DESK_LEDGER': ''}):
             card = kit_card()

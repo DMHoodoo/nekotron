@@ -106,6 +106,7 @@ input[type=checkbox] { width: auto; }
 .row-actions button, .row-actions select, .row-actions input, #sessions select { padding: 3px 8px; font-size: calc(12px * var(--u)); width: auto; }
 .tag { font-size: calc(11px * var(--u)); text-transform: uppercase; letter-spacing: .06em; color: #a0a8be; }
 .row-note.bad { color: #ffafb9; }
+.status-text { display: inline-block; max-width: 34ch; white-space: pre-line; vertical-align: middle; }
 .amber { color: #ffba71; }
 .group-heading td { padding-top: 14px; font-weight: 650; }
 #worktype, #views { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: calc(12px * var(--u)); }
@@ -221,7 +222,7 @@ let overlayVersion = 0;
 let searchQuery = '', workType = '', showBacklog = false, tableSignature = '', needsSignature = '', sessionsSignature = '';
 let view = 'needs', closingOpen = false, dismissed = {};
 try { dismissed = JSON.parse(localStorage['fleetmap.dismissed'] || '{}') || {}; } catch (_) {}
-const rowNotes = new Map(), drafts = new Map(), editing = new Set(), openDetails = new Set();
+const rowNotes = new Map(), drafts = new Map(), editing = new Set(), openDetails = new Set(), sentTo = new Map();
 let pendingTicket = null;
 
 function toggleLegend(open = $('legend').hidden) {
@@ -838,11 +839,20 @@ const QUESTION_DAYS = 2;
 function sessionQuestion(node, now = Date.now() / 1000) {
   if (node.kind !== 'claude' || !['idle', 'done'].includes(node.state) || node.it_at == null) return null;
   if ((node.you_at ?? 0) > node.it_at || now - node.it_at > QUESTION_DAYS * 86400 || dismissed[node.id] === node.it_at) return null;
-  const asks = String(node.last_said || '').trim().split(/\n\s*\n/).slice(-3)
-    .filter(part => !part.startsWith('>') && part.replace(/https?:\/\/[^\s)]+/g, '').includes('?'));
-  return asks.length ? asks.pop().replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`]/g, '') : null;
+  const parts = paragraphs(node), at = askAt(parts);
+  return at < 0 ? null : parts[at].replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`]/g, '');
+}
+const paragraphs = node => String(node.last_said || '').trim().split(/\n\s*\n/);
+const askAt = parts => parts.findLastIndex((part, index) => index >= parts.length - 3
+  && !part.startsWith('>') && part.replace(/https?:\/\/[^\s)]+/g, '').includes('?'));
+const plain = text => text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*|`/g, '');
+// The two paragraphs before the question and all after it; without a question, the last two of the turn.
+function lastWords(node, question) {
+  const parts = paragraphs(node), at = question ? askAt(parts) : parts.length;
+  return plain([...parts.slice(Math.max(0, at - 2), at), ...parts.slice(at + 1)].join('\n\n'));
 }
 function dismiss(node) {
+  sentTo.delete(node.id);
   dismissed[node.id] = node.it_at;
   try { localStorage['fleetmap.dismissed'] = JSON.stringify(dismissed); } catch (_) {}
   render();
@@ -852,10 +862,16 @@ function needItems() {
   for (const ticket of snapshot.tickets || []) for (const item of ticket.sessions) if (!ticketOf.has(item.id)) ticketOf.set(item.id, ticket);
   const items = (snapshot.decisions || []).map(item => ({decision: item, tag: 'Build', title: decisionAsk(item), text: item.text, due: epochOf(item.applyAt)}));
   for (const node of sessionNodes()) {
-    const question = sessionQuestion(node);
+    const ticket = ticketOf.get(node.id), sent = sentTo.get(node.id);
+    const question = sent && !(node.it_at > sent.it_at) ? null : sessionQuestion(node);
+    if (sent && node.state !== 'attention' && !question) {
+      const done = ['idle', 'done'].includes(node.state) && node.it_at > sent.it_at;
+      items.push({node, sent: true, done, working: !done, tag: ticket ? ticket.tab : 'No ticket', title: node.title || node.id,
+        at: node.it_at, text: `You: ${sent.text}`, context: done ? lastWords(node) : ''});
+      continue;
+    }
     if (node.state !== 'attention' && !node.stalled && !question) continue;
-    const ticket = ticketOf.get(node.id);
-    items.push({node, question, tag: ticket ? ticket.tab : 'No ticket', title: node.title || node.id, at: node.it_at,
+    items.push({node, question, context: question ? lastWords(node, question) : '', ticket: ticket?.name, tag: ticket ? ticket.tab : 'No ticket', title: node.title || node.id, at: node.it_at,
       text: question || (node.state === 'attention' ? (ticket?.name || node.doing || 'Needs you') : `Stalled ${age(node.activity_changed_at)}`)});
   }
   for (const item of snapshot.kit?.mine || []) {
@@ -926,18 +942,30 @@ function kitActions(entry, body) {
       body.append(detail);
     }
   } else if (entry.link) actions.append(slack());
-  if (note || entry.working) {
-    const status = html('span', undefined, note?.bad ? 'row-note bad' : 'row-note muted');
-    if (answered(entry) && !note?.bad) {
-      const cat = html('span', undefined, 'kit-cat');
-      cat.setAttribute('aria-hidden', 'true');
-      cat.style.animationDelay = `-${Date.now() % 3200}ms`; // Each poll redraws the row: keep the frames in step.
-      status.append(cat);
-    }
-    status.append(note ? note.text : 'Kit is working on it');
-    actions.append(status);
-  }
+  if (note || entry.working)
+    actions.append(statusNote(answered(entry) ? kitProgress(item) || note?.text || 'Kit is working on it' : note.text, note?.bad, answered(entry)));
   return actions;
+}
+const mins = seconds => seconds < 60 ? 'under 1m' : `${Math.round(seconds / 60)}m`;
+// What Kit does now for this ask. Kit takes one wake at a time, so an ask that the wake does not name is next in line.
+function kitProgress(item, now = Date.now() / 1000) {
+  const run = snapshot.kit?.running && snapshot.kit.run;
+  if (!run) return '';
+  if (run.reason.includes('Woken') && !run.reason.includes(item.thread_ts)) return 'Next in line. Kit is on another item.';
+  const spent = Math.max(0, now - run.started), usual = run.usual;
+  const pace = !usual ? '' : spent > usual[1] ? ' · longer than usual' : ` · usually ${mins(usual[0])} to ${mins(usual[1])}`;
+  return `${run.step || 'Kit is starting'}\n${mins(spent)} so far${pace}`;
+}
+function statusNote(text, bad, busy) {
+  const status = html('span', undefined, bad ? 'row-note bad' : 'row-note muted');
+  if (busy && !bad) {
+    const cat = html('span', undefined, 'kit-cat');
+    cat.setAttribute('aria-hidden', 'true');
+    cat.style.animationDelay = `-${Date.now() % 3200}ms`; // Each poll redraws the row: keep the frames in step.
+    status.append(cat);
+  }
+  status.append(html('span', text, 'status-text'));
+  return status;
 }
 const needNote = node => `${node.id}:${node.it_at}`;
 async function needCall(node, body, done) {
@@ -948,22 +976,33 @@ async function needCall(node, body, done) {
     } catch (error) { setNote(needNote(node), error.message || String(error), true); }
   });
 }
-function sessionActions(entry) {
+function sessionActions(entry, body) {
   const node = entry.node, actions = html('span', undefined, 'row-actions'), input = html('input');
-  input.setAttribute('placeholder', 'answer');
+  const open = button('Open', () => needCall(node, {action: 'jump'}));
+  if (entry.working) { actions.append(open, statusNote('The session is working on it', false, true)); return actions; }
+  input.setAttribute('placeholder', 'answer, or ask a question');
+  input.size = 40;
   input.setAttribute('aria-label', `Answer ${entry.title}`);
   input.dataset.node = node.id;
   input.value = drafts.get(node.id) || '';
   input.addEventListener('input', () => drafts.set(node.id, input.value));
   const send = () => {
     const text = input.value;
-    if (text) needCall(node, {action: 'send', text}, () => { drafts.delete(node.id); input.value = ''; setNote(needNote(node), 'Sent'); });
+    if (text) needCall(node, {action: 'send', text}, () => { drafts.delete(node.id); input.value = ''; sentTo.set(node.id, {text, it_at: node.it_at}); render(); });
   };
   input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) send(); });
   actions.append(input, button('Send', send));
   if (node.stalled) actions.append(button('Peek', () => runAction(() => peekNode(node.id))));
-  actions.append(button('Open', () => needCall(node, {action: 'jump'})));
-  if (entry.question) actions.append(button('Dismiss', () => dismiss(node)));
+  if (entry.context) {
+    const shown = openDetails.has(node.id);
+    const toggle = button('Details', () => { if (!openDetails.delete(node.id)) openDetails.add(node.id); render(); });
+    toggle.setAttribute('aria-expanded', String(shown));
+    actions.append(toggle);
+    if (entry.ticket) body.prepend(html('div', entry.ticket, 'muted'));
+    body.append(html('div', shown ? plain(node.last_said) : entry.context, 'need-detail need-reply'));
+  }
+  actions.append(open);
+  if (entry.question || entry.done) actions.append(button('Dismiss', () => dismiss(node)));
   const note = rowNotes.get(needNote(node));
   if (note) actions.append(html('span', note.text, note.bad ? 'row-note bad' : 'row-note muted'));
   return actions;
@@ -977,7 +1016,7 @@ function needRow(entry) {
   if (entry.token) body.append(html('div', 'Needs a token: run prodtoken', 'muted'));
   let actions;
   if (entry.decision) actions = button('Open', () => showDecision(entry.decision));
-  else if (entry.node) actions = sessionActions(entry);
+  else if (entry.node) actions = sessionActions(entry, body);
   else if (entry.kit) actions = kitActions(entry, body);
   else if (entry.link) actions = link(entry.tag === 'PR' ? 'Open PR' : entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link);
   row.append(tag, html('strong', entry.title), body, ...(actions ? [actions] : []));
@@ -995,7 +1034,7 @@ function renderNeeds() {
   const count = openNeeds().length;
   const line = kit ? `Kit: ${kitLine(kit)}${kit.others ? ` · ${kit.others} waiting on others` : ''}` : '';
   const signature = JSON.stringify([line, [...editing], [...openDetails], all.map(({node, ...entry}) =>
-    [entry, dueLabel(entry.due), node?.id, node?.it_at, node && rowNotes.get(needNote(node)), entry.kit && rowNotes.get(kitNote(entry))])]);
+    [entry, dueLabel(entry.due), node?.id, node?.it_at, node && rowNotes.get(needNote(node)), entry.kit && rowNotes.get(kitNote(entry)), entry.kit && answered(entry) && kitProgress(entry.kit)])]);
   if (needsSignature === signature) return;
   needsSignature = signature;
   const active = document.activeElement, typing = active?.dataset?.node, caret = active?.selectionStart;
