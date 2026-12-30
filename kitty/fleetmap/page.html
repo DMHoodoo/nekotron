@@ -79,7 +79,18 @@ input[type=checkbox] { width: auto; }
 .need-row { display: grid; grid-template-columns: 90px minmax(120px, 220px) minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid #5a3a22; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
 .need-row > * { min-width: 0; overflow-wrap: anywhere; }
 #needs a { color: #acc8ff; }
+.kit-cat {
+  display: inline-block; height: 48px; width: 9ch; margin-right: 8px; overflow: hidden; vertical-align: middle;
+  color: #ffb65c; font: 11px/12px ui-monospace, Menlo, monospace; white-space: pre;
+}
+.kit-cat::before { /* The sit pose of cat_art() in fleet-board.py: 8 frames, one above the other. */
+  display: block; content: " /\\_/\\\a ( ^.^ )\a  )   (~\a   \" \"\a  /\\_/\\\a ( ^.^ )\a  )   (~\a   \" \"\a  /\\_/\\\a ( ^.^ )\a  )   (,\a   \" \"\a  /\\_/\\\a ( ^.^ )\a  )   (,\a   \" \"\a  /\\_/\\\a ( ^.^ )\a  )   (~\a   \" \"\a  /\\_/\\\a ( -.- )\a  )   (~\a   \" \"\a  /\\_/\\\a ( ^.^ )\a  )   (`\a   \" \"\a  /\\_/\\\a ( ^.^ )\a  )   (`\a   \" \"";
+  animation: kit-cat 3.2s steps(8) infinite; animation-delay: inherit;
+}
+@keyframes kit-cat { to { transform: translateY(-100%); } }
+@media (prefers-reduced-motion: reduce) { .kit-cat::before { animation: none; } }
 .need-detail { white-space: pre-wrap; margin-top: 6px; }
+.need-reply { border-left: 3px solid #ffb65c; padding-left: 8px; }
 #needs summary button { margin-left: 8px; padding: 3px 8px; }
 #all-sessions { padding-left: 18px; }
 #all-sessions li { margin-bottom: 6px; }
@@ -915,8 +926,17 @@ function kitActions(entry, body) {
       body.append(detail);
     }
   } else if (entry.link) actions.append(slack());
-  if (note || entry.working)
-    actions.append(html('span', note ? note.text : 'Kit is working on it', note?.bad ? 'row-note bad' : 'row-note muted'));
+  if (note || entry.working) {
+    const status = html('span', undefined, note?.bad ? 'row-note bad' : 'row-note muted');
+    if (answered(entry) && !note?.bad) {
+      const cat = html('span', undefined, 'kit-cat');
+      cat.setAttribute('aria-hidden', 'true');
+      cat.style.animationDelay = `-${Date.now() % 3200}ms`; // Each poll redraws the row: keep the frames in step.
+      status.append(cat);
+    }
+    status.append(note ? note.text : 'Kit is working on it');
+    actions.append(status);
+  }
   return actions;
 }
 const needNote = node => `${node.id}:${node.it_at}`;
@@ -953,6 +973,7 @@ function needRow(entry) {
   const due = dueLabel(entry.due);
   if (due) tag.append(html('div', due, 'amber'));
   if (entry.rec) body.append(html('div', `Recommended: ${entry.rec}`, 'muted'));
+  if (entry.kit?.reply) body.append(html('div', entry.kit.reply, 'need-detail need-reply'));
   if (entry.token) body.append(html('div', 'Needs a token: run prodtoken', 'muted'));
   let actions;
   if (entry.decision) actions = button('Open', () => showDecision(entry.decision));

@@ -460,14 +460,28 @@ class FleetMapServer:
             if temporary is not None:
                 Path(temporary).unlink(missing_ok=True)
 
+    def _last_address(self):
+        """The last port and key, so that an open page works again after a restart."""
+        try:
+            info = json.loads(self._info_path.read_text())
+            port, key = info['port'], info['key']
+            if type(port) is int and 0 < port < 65536 and isinstance(key, str) and len(key) == 64:
+                return port, key
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return 0, secrets.token_hex(32)
+
     def start(self):
         with self._lifecycle_lock:
             if self._http is not None or self._stopped.is_set():
                 raise RuntimeError('Server can only be started once')
-            self.key = secrets.token_hex(32)
-            self._http = ThreadingHTTPServer(('127.0.0.1', 0), _Handler)
-            self._http.fleet = self
             self._info_path = Path(SERVER_INFO)
+            port, self.key = self._last_address()
+            try:
+                self._http = ThreadingHTTPServer(('127.0.0.1', port), _Handler)
+            except OSError:
+                self._http = ThreadingHTTPServer(('127.0.0.1', 0), _Handler)
+            self._http.fleet = self
             self._info = {'port': self._http.server_port, 'key': self.key, 'pid': os.getpid()}
             try:
                 self._write_info()
@@ -505,11 +519,6 @@ class FleetMapServer:
             if serving:
                 self._http.shutdown()
             self._http.server_close()
-            try:
-                if json.loads(self._info_path.read_text()) == self._info:
-                    self._info_path.unlink()
-            except (OSError, ValueError):
-                pass
 
 
 def main():

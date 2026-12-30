@@ -116,7 +116,7 @@ KIT_DIR = os.path.expanduser('~/.glow/help-desk')
 KIT_WAITING = ('awaiting-approval', 'awaiting-token', 'needs-info', 'blocked')
 KIT_MINE = ('awaiting-approval', 'awaiting-token')
 KIT_FIELDS = ('type', 'status', 'at', 'title', 'ask', 'rec', 'due', 'closeOnly',
-              'thread_ts', 'lead_id', 'approval_id', 'override', 'detail')
+              'thread_ts', 'lead_id', 'approval_id', 'override', 'detail', 'reply')
 KIT_ANSWERS = ('yes', 'no', 'override', 'edit')
 KIT_ASK_KEY = ('thread_ts', 'lead_id', 'approval_id', 'ask')
 KIT_TICK = os.path.expanduser('~/.claude/skills/glow-help-desk/scripts/kit_tick.sh')
