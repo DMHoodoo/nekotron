@@ -403,7 +403,7 @@ load_kit([ask('one', {override: true, detail: '<b>Full</b> ask'}), ask('two'), a
 const before = rows().map(buttons);
 press(rows()[0], 'Details');
 const detail = [text(byClass(rows()[0], 'need-detail')[0]), links(rows()[0]).map(l => l[0])];
-press(rows()[1], 'Change…');
+press(rows()[1], 'Ask or change…');
 const input = () => descendants($('needs')).find(el => el.tagName === 'input');
 input().value = 'Friday'; input().listeners.input(); render();
 const kept = input().value;
@@ -413,7 +413,7 @@ const after = rows().map(text), count = $('view-needs').textContent;
 load_kit([], [{title: 'one', result: 'Done: moved', at: new Date(now * 1000).toISOString()}]);
 console.log(JSON.stringify({before, detail, kept, posted, after, count, done: rows().map(text), tab: $('view-needs').textContent}));
 ''')
-        self.assertEqual(output['before'], [['Yes', 'No', 'Override', 'Change…', 'Details'], ['Yes', 'No', 'Change…'], []])
+        self.assertEqual(output['before'], [['Yes', 'No', 'Override', 'Ask or change…', 'Details'], ['Yes', 'No', 'Ask or change…'], []])
         self.assertIn('<b>Full</b> ask', output['detail'][0])
         self.assertEqual(output['detail'][1], ['Open in Slack'])
         self.assertEqual(output['kept'], 'Friday')

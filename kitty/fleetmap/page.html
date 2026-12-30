@@ -887,15 +887,16 @@ function kitActions(entry, body) {
   if (!answered(entry) && item.ask && item.approval_id) {
     actions.append(button('Yes', () => answerKit([entry], 'yes')), button('No', () => answerKit([entry], 'no')));
     if (item.override === true) actions.append(button('Override', () => answerKit([entry], 'override')));
-    actions.append(button('Change…', () => {
+    actions.append(button('Ask or change…', () => {
       editing.add(entry.key); render();
       [...$('needs').querySelectorAll('input')].find(field => field.dataset.node === entry.key)?.focus();
     }));
     if (editing.has(entry.key)) {
       const input = html('input');
-      input.setAttribute('placeholder', 'what to change');
-      input.setAttribute('aria-label', `Change for ${entry.title}`);
+      input.setAttribute('placeholder', 'ask a question, or say what to change');
+      input.setAttribute('aria-label', `Question or change for ${entry.title}`);
       input.dataset.node = entry.key;
+      input.size = 40;
       input.value = drafts.get(entry.key) || '';
       input.addEventListener('input', () => drafts.set(entry.key, input.value));
       const send = () => { if (input.value.trim()) answerKit([entry], 'edit', input.value); };
