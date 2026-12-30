@@ -312,6 +312,33 @@ def kit_inbox(run):
     return list(rows.values())
 
 
+def kit_wakes(text, latest):
+    """A short name for each wake in the queue or in the reason of a run, in order."""
+    inbox = {str(item.get('ts')): item for item in _jsonl(os.path.join(_kit_dir(), 'inbox.jsonl'))}
+    titles = {str(thread): item.get('title') or item.get('ask') for (thread, _), item in latest.items()}
+    asks = {(str(thread), str(lead)): item.get('title') or item.get('ask') for (thread, lead), item in latest.items()}
+    names = []
+    for line in text.splitlines():
+        found = re.search(r'Woken by a new Asana ticket: .*?(\d{10,})', line)
+        answer = re.search(r'Woken by a fleet map answer \(\w+\) for thread ([^,]+), lead ([^;]+);', line)
+        message = re.search(r'Woken by a new message .*?\bts ([\d.]+), thread ([\w.]+)', line)
+        if found:
+            name = f"New ticket: {inbox.get(found[1], {}).get('text') or found[1]}"
+        elif answer:
+            name = f"Your answer: {asks.get((answer[1], answer[2])) or 'an earlier ask'}"
+        elif message:
+            item, title = inbox.get(message[1]), titles.get(message[2])
+            name = f"{item.get('title')}: {item.get('text')}" if item else f'Slack reply: {title}' if title else 'A new Slack message'
+        elif 'Woken by a \u2705' in line:
+            name = 'Your \u2705 in Slack'
+        elif 'Timed poll' in line:
+            name = 'The 30-minute check'
+        else:
+            continue
+        names.append(' '.join(name.split())[:90])
+    return names
+
+
 def kit_card():
     """Kit's headless runner at a glance: last run, running, listener, the items that wait on Hassan, and a count of the rest. Read only."""
     folder = _kit_dir()
@@ -339,7 +366,16 @@ def kit_card():
             and ((_time(item.get('at')) or since) > since or _answered(item, answers))]
     running = mtime('run.lock') is not None
     run = kit_run() if running else None
-    return {'last_run': last_run, 'running': running, 'run': run, 'inbox': kit_inbox(run),
+    try:
+        with open(os.path.join(folder, 'queue'), encoding='utf-8') as file:
+            waiting = kit_wakes(file.read(), latest)
+    except OSError:
+        waiting = []
+    if mtime('timed-due') is not None:
+        waiting.append('The 30-minute check')
+    if run:
+        run['on'] = kit_wakes(run['reason'], latest)
+    return {'last_run': last_run, 'running': running, 'run': run, 'waiting': waiting, 'inbox': kit_inbox(run),
             'listener_at': mtime('kit-listen.alive'), 'every_minutes': 30, 'mine': mine, 'done': done,
             'others': len(open_items) - sum(_waits_on_hassan(item) for item in open_items)}
 
