@@ -116,7 +116,7 @@ def kit_items(gid):
 KIT_DIR = os.path.expanduser('~/.glow/help-desk')
 KIT_WAITING = ('awaiting-approval', 'awaiting-token', 'needs-info', 'blocked')
 KIT_MINE = ('awaiting-approval', 'awaiting-token')
-KIT_FIELDS = ('type', 'status', 'at', 'title', 'ask', 'rec', 'due', 'closeOnly',
+KIT_FIELDS = ('type', 'status', 'at', 'title', 'ask', 'rec', 'if_yes', 'if_no', 'due', 'closeOnly',
               'thread_ts', 'lead_id', 'approval_id', 'override', 'detail', 'reply', 'draft')
 KIT_ANSWERS = ('yes', 'no', 'override', 'edit')
 KIT_REPLY = 'reply-owed'  # a Slack message to Hassan with no answer: he sends its draft, asks Kit to work on it first, or skips it
