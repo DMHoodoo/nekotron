@@ -691,16 +691,22 @@ class FleetMapHTTP(unittest.TestCase):
         self.assertFalse(value['ok'])
         self.assertEqual(self.collector.config_path.read_text(), 'broken json')
 
-    def test_server_info_file_written_and_removed(self):
+    def test_a_restart_keeps_the_address_of_an_open_page(self):
         self.assertEqual(json.loads(self.info.read_text()),
                          {'port': self.port, 'key': self.key, 'pid': os.getpid()})
         self.assertEqual(stat.S_IMODE(self.info.stat().st_mode), 0o600)
         self.assertRegex(self.key, r'^[0-9a-f]{64}$')
         self.instance.stop()
         self.instance.stop()
-        self.assertFalse(self.info.exists())
         with self.assertRaises((URLError, OSError)):
             self.request('/api/state')
+        before = (self.port, self.key)
+        self.start_server()
+        self.assertEqual((self.port, self.key), before)
+        self.info.write_text('{"port": "x"}')
+        other = server.FleetMapServer(self.collector, self.actions, page_path=self.page)
+        self.addCleanup(other.stop)
+        self.assertNotEqual(other.start()[1], self.key)
 
     def test_refresh_failure_and_slow_refresh_keep_previous_snapshot(self):
         self.instance.stop()
@@ -801,7 +807,6 @@ class FleetMapHTTP(unittest.TestCase):
         thread.join(1)
         self.assertFalse(thread.is_alive())
         instance.serve_forever()
-        self.assertFalse(self.info.exists())
 
     def test_main_prints_one_json_line_before_serving(self):
         events = []
