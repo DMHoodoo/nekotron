@@ -853,6 +853,7 @@ function lastWords(node, question) {
   return plain([...parts.slice(Math.max(0, at - 2), at), ...parts.slice(at + 1)].join('\n\n'));
 }
 const doneRow = item => ({id: `kit:${item.type}:${item.title}`, it_at: item.at});
+const inboxRow = item => ({id: `inbox:${item.ts}`, it_at: item.at});
 function dismiss(node) {
   sentTo.delete(node.id);
   dismissed[node.id] = node.it_at;
@@ -876,7 +877,7 @@ function needItems() {
     items.push({node, question, context: question ? lastWords(node, question) : '', ticket: ticket?.name, tag: ticket ? ticket.tab : 'No ticket', title: node.title || node.id, at: node.it_at,
       text: question || (node.state === 'attention' ? (ticket?.name || node.doing || 'Needs you') : `Stalled ${age(node.activity_changed_at)}`)});
   }
-  for (const item of snapshot.kit?.inbox || [])
+  for (const item of (snapshot.kit?.inbox || []).filter(item => dismissed[inboxRow(item).id] !== item.at))
     items.push({inbox: item, tag: 'New', title: item.title, text: item.text, at: epochOf(item.at), link: item.link, working: true});
   for (const item of snapshot.kit?.mine || []) {
     const type = (item.type || 'request').replace(/-/g, ' ');
@@ -1052,7 +1053,8 @@ function needRow(entry) {
   else if (entry.inbox) {
     actions = html('span', undefined, 'row-actions');
     if (entry.link) actions.append(link(entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link));
-    actions.append(statusNote(entry.inbox.reading ? 'Kit is reading it' : 'Next in line for Kit', false, true));
+    actions.append(button('Dismiss', () => dismiss(inboxRow(entry.inbox))),
+      statusNote(entry.inbox.reading ? 'Kit is checking if this needs you' : 'Waiting for Kit to check it', false, true));
   } else if (entry.link) actions = link(entry.tag === 'PR' ? 'Open PR' : entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link);
   row.append(tag, html('strong', entry.title), body, ...(actions ? [actions] : []));
   return row;
