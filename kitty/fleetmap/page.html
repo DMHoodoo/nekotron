@@ -78,6 +78,7 @@ input[type=checkbox] { width: auto; }
 #needs h2 { font-size: calc(14px * var(--u)); margin-bottom: 6px; color: #f0803c; }
 .need-row { display: grid; grid-template-columns: 90px minmax(120px, 220px) minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid #5a3a22; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
 .need-row > * { min-width: 0; overflow-wrap: anywhere; }
+#needs h3 { font-size: calc(12px * var(--u)); margin: 14px 0 6px; color: #a0a8be; }
 #needs a { color: #acc8ff; }
 .kit-cat {
   display: inline-block; height: 48px; width: 9ch; margin-right: 8px; overflow: hidden; vertical-align: middle;
@@ -1053,6 +1054,18 @@ function kitLine(kit, now = Date.now() / 1000) {
   const listener = kit.listener_at == null || now - kit.listener_at > 600 ? ' · listener down' : '';
   return `last run ${age(kit.last_run, now)} ago · next in ${Math.ceil(next / 60)}m${listener}`;
 }
+const NEED_GROUPS = ['Run decisions', 'Kit asks', 'Slack replies you owe', 'Sessions', 'PRs to merge', 'Kit finished'];
+function needGroup(entry) {
+  if (entry.decision) return 'Run decisions';
+  if (entry.node) return 'Sessions';
+  if (entry.tag === 'PR') return 'PRs to merge';
+  if (entry.done) return 'Kit finished';
+  return entry.kit.type === 'reply-owed' ? 'Slack replies you owe' : 'Kit asks';
+}
+function groupedNeeds(entries) {
+  const groups = NEED_GROUPS.map(name => [name, entries.filter(entry => needGroup(entry) === name)]).filter(([, rows]) => rows.length);
+  return groups.flatMap(([name, rows]) => [...(groups.length > 1 ? [html('h3', `${name} · ${rows.length}`)] : []), ...rows.map(needRow)]);
+}
 function renderNeeds() {
   const all = needItems(), open = all.filter(entry => !entry.closeOnly), closing = all.filter(entry => entry.closeOnly), kit = snapshot.kit;
   const count = openNeeds().length;
@@ -1062,7 +1075,7 @@ function renderNeeds() {
   if (needsSignature === signature) return;
   needsSignature = signature;
   const active = document.activeElement, typing = active?.dataset?.node, caret = active?.selectionStart;
-  const parts = [html('h2', `Needs you · ${count}`), ...open.map(needRow)];
+  const parts = [html('h2', `Needs you · ${count}`), ...groupedNeeds(open)];
   if (!open.length) parts.push(html('p', 'Nothing needs you.', 'muted'));
   if (closing.length) {
     const fold = html('details');
