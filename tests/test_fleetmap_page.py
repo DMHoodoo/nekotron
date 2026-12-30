@@ -337,6 +337,18 @@ console.log(JSON.stringify([mixed, shown()]));
 """)
         self.assertEqual(output, [['Kit asks · 2', 'Sooner', 'Later', 'Slack replies you owe · 1', 'Travis', 'Sessions · 1', 'a'], ['a']])
 
+    def test_a_new_message_shows_first_and_does_not_count_as_yours(self):
+        output = run_page_js(self.TICKET_FIXTURE + """
+load([mk('a', 'attention')]);
+snapshot.kit = {last_run: now, running: false, listener_at: now, every_minutes: 30, others: 0, done: [], mine: [],
+  inbox: [{ts: '1.1', title: 'Travis', text: 'Can you move it?', link: 'https://x.slack.com/archives/C1/p11', at: new Date(now * 1000).toISOString(), reading: true}]};
+render();
+console.log(JSON.stringify($('needs').children.slice(0, 3).map(text)));
+""")
+        self.assertEqual(output[:2], ['Needs you · 1', 'Just in · 1'])
+        for part in ('Travis', 'Can you move it?', 'Open in Slack', 'Kit is reading it'):
+            self.assertIn(part, output[2])
+
     def test_search_shows_a_matching_ticket_less_session(self):
         output = run_page_js(self.TABLE_FIXTURE + """
 load([mk('quiet one', 'idle'), mk('busy', 'working')]);

@@ -185,6 +185,18 @@ class KitCardTest(unittest.TestCase):
         self.assertEqual((run['step'], run['usual'], later), ('Read the lead', [15.0, 19.0], 'Reading Slack'))
         self.assertIn('thread 1.2', run['reason'])
 
+    def test_the_inbox_holds_only_what_is_queued_or_being_read(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        write = lambda name, text: open(os.path.join(folder, name), 'w').write(text)
+        os.mkdir(os.path.join(folder, 'run.lock'))
+        write('inbox.jsonl', ''.join(json.dumps({'ts': ts, 'title': 'A', 'text': 'Hi'}) + '\n' for ts in ('1.1', '2.2', '3.3')))
+        write('kit-run.log', '2026-01-01T00:00:00Z run: ts 1.1,\n2026-01-01T00:01:00Z done rc=0\n2026-01-01T00:02:00Z run: ts 2.2,\n')
+        write('queue', ' ts 3.3,\n')
+        with patch.dict(os.environ, {'HELP_DESK_DIR': folder, 'HELP_DESK_LEDGER': '', 'KIT_SESSIONS': folder}):
+            rows = kit_card()['inbox']
+        self.assertEqual([(row['ts'], row['reading']) for row in rows], [('2.2', True), ('3.3', False)])
+
     def test_missing_folder_gives_an_empty_card(self):
         with patch.dict(os.environ, {'HELP_DESK_DIR': '/nonexistent/kit', 'HELP_DESK_LEDGER': ''}):
             card = kit_card()
