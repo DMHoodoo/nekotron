@@ -450,7 +450,7 @@ input().listeners.keydown({key: 'Enter'}); await tick();
 const after = rows().map(text), count = $('view-needs').textContent;
 load_kit([], [{title: 'one', result: 'Done: moved', at: new Date(now * 1000).toISOString()}]);
 console.log(JSON.stringify({before, reply, detail, kept, posted, after, count, done: rows().map(text), tab: $('view-needs').textContent,
-  left: (press(rows()[0], 'Dismiss'), rows().length), saved: Object.keys(JSON.parse(localStorage['fleetmap.dismissed']))}));
+  buttons: buttons(rows()[0]), left: (press(rows()[0], 'Dismiss'), rows().length), saved: Object.keys(JSON.parse(localStorage['fleetmap.dismissed']))}));
 ''')
         self.assertEqual(output['before'], [['Yes', 'No', 'Override', 'Ask or change…', 'Details'], ['Yes', 'No', 'Ask or change…'], []])
         self.assertIn('Kit: no quotes', output['reply'])
@@ -463,6 +463,7 @@ console.log(JSON.stringify({before, reply, detail, kept, posted, after, count, d
         self.assertIn('Kit did not start', output['after'][1])
         self.assertEqual(output['count'], 'Needs you 1')
         self.assertIn('Done: moved', output['done'][0])
+        self.assertEqual(output['buttons'], ['Follow up…', 'Dismiss'])
         self.assertEqual((output['left'], len(output['saved'])), (0, 1))
         self.assertEqual(output['tab'], 'Needs you 0')
 
