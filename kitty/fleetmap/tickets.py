@@ -5,7 +5,7 @@ import json
 import os
 import re
 import subprocess
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # First match wins; case-insensitive on the ticket name.
@@ -119,8 +119,7 @@ KIT_MINE = ('awaiting-approval', 'awaiting-token')
 KIT_FIELDS = ('type', 'status', 'at', 'title', 'ask', 'rec', 'due', 'closeOnly',
               'thread_ts', 'lead_id', 'approval_id', 'override', 'detail', 'reply', 'draft')
 KIT_ANSWERS = ('yes', 'no', 'override', 'edit')
-KIT_REPLY = 'reply-owed'  # a Slack message to Hassan with no answer: he sends its draft or skips it
-KIT_SEND_FROM = date(2027, 1, 6)  # the map only shows drafts before this day
+KIT_REPLY = 'reply-owed'  # a Slack message to Hassan with no answer: he sends its draft, asks Kit to work on it first, or skips it
 KIT_ASK_KEY = ('thread_ts', 'lead_id', 'approval_id', 'ask')
 KIT_TICK = os.path.expanduser('~/.claude/skills/glow-help-desk/scripts/kit_tick.sh')
 KIT_RESULT_FOR = timedelta(hours=1)
@@ -155,10 +154,6 @@ def _append(path, line):
     with os.fdopen(fd, 'a', encoding='utf-8') as output:
         os.fchmod(fd, 0o600)
         output.write(json.dumps(line, ensure_ascii=False) + '\n')
-
-
-def _can_send(item):
-    return item.get('type') == KIT_REPLY and bool(item.get('draft')) and date.today() >= KIT_SEND_FROM
 
 
 def _kit_latest():
@@ -220,9 +215,9 @@ def kit_answer(item, answer, text):
         if answer == 'skip':
             _append(_kit_ledger(), dict(item, status='superseded', ask=None, note='Skipped by Hassan on the fleet map', at=now))
             return False
-        if answer != 'send' or not _can_send(item):
+        if answer != 'edit' and (answer != 'send' or not item.get('draft')):
             raise ValueError('The map cannot send this reply')
-        if not isinstance(text, str) or not text.strip():
+        if answer == 'send' and (not isinstance(text, str) or not text.strip()):
             raise ValueError('Enter the reply')
     elif answer not in KIT_ANSWERS or (_finished(item) and answer != 'edit') or (answer == 'override' and item.get('override') is not True):
         raise ValueError('Unknown answer')
@@ -318,7 +313,7 @@ def kit_card():
     latest, answers = _kit_latest(), _answers()
     open_items = [item for item in latest.values() if item.get('status') in KIT_WAITING]
     # An answered item stays on the list while Kit applies it, although its status is `approved`.
-    mine = [dict({key: item.get(key) for key in KIT_FIELDS}, link=kit_link(item), working=_answered(item, answers), can_send=_can_send(item))
+    mine = [dict({key: item.get(key) for key in KIT_FIELDS}, link=kit_link(item), working=_answered(item, answers))
             for item in latest.values()
             if _waits_on_hassan(item) or (item.get('status') == 'approved' and _answered(item, answers))]
     since = datetime.now(timezone.utc) - KIT_RESULT_FOR

@@ -467,22 +467,33 @@ console.log(JSON.stringify({before, reply, detail, kept, posted, after, count, d
         self.assertEqual((output['left'], len(output['saved'])), (0, 1))
         self.assertEqual(output['tab'], 'Needs you 0')
 
-    def test_a_reply_row_keeps_the_edited_draft_and_offers_send_copy_and_skip(self):
+    def test_a_reply_row_keeps_the_edited_draft_and_offers_send_copy_skip_and_ask_kit(self):
         output = self.run_async(self.KIT_FIXTURE + '''
-load_kit([ask('ana', {type: 'reply-owed', draft: 'Hi Ana', can_send: true}), ask('off', {type: 'reply-owed', draft: 'Hi', can_send: false}),
+load_kit([ask('ana', {type: 'reply-owed', draft: 'Hi Ana'}), ask('off', {type: 'reply-owed', draft: 'Hi'}),
   ask('bare', {type: 'reply-owed', draft: null})]);
 const box = () => descendants($('needs')).find(el => el.tagName === 'textarea');
 const before = rows().map(buttons), first = box().value;
-const off = descendants(rows()[1]).find(el => el.textContent === 'Send as me').disabled;
 box().value = 'Hi Ana!'; box().listeners.input(); render();
 const kept = box().value;
-press(rows()[0], 'Send as me'); await tick();
+press(rows()[1], 'Ask Kit first…');
+const input = () => descendants($('needs')).find(el => el.tagName === 'input');
+const blank = input().value;
+input().value = 'Check the rate'; input().listeners.input(); render();
+const boxes = descendants(rows()[1]).filter(el => ['textarea', 'input'].includes(el.tagName)).map(el => el.value);
+press(rows()[1], 'Send'); await tick();
+press(rows()[0], 'Ask Kit first…');
+input().value = 'Shorter'; input().listeners.input();
+press(rows()[0], 'Send'); await tick();
 press(rows()[2], 'Skip'); await tick();
-console.log(JSON.stringify({before, first, off, kept, posted}));
+load_kit([ask('ben', {type: 'reply-owed', draft: 'Hi Ben'})]);
+press(rows()[0], 'Send as me'); await tick();
+console.log(JSON.stringify({before, first, kept, blank, boxes, posted}));
 ''')
-        self.assertEqual(output['before'], [['Send as me', 'Copy', 'Skip'], ['Send as me', 'Copy', 'Skip'], ['Skip']])
-        self.assertEqual((output['first'], output['off'], output['kept']), ('Hi Ana', True, 'Hi Ana!'))
-        self.assertEqual(output['posted'], [['ana', 'send', 'Hi Ana!', 'tok'], ['bare', 'skip', '', 'tok']])
+        self.assertEqual(output['before'], [['Send as me', 'Copy', 'Skip', 'Ask Kit first…']] * 2 + [['Skip', 'Ask Kit first…']])
+        self.assertEqual((output['first'], output['kept'], output['blank'], output['boxes']), ('Hi Ana', 'Hi Ana!', '', ['Hi', 'Check the rate']))
+        self.assertEqual(output['posted'], [
+            ['off', 'edit', 'Check the rate', 'tok'], ['ana', 'edit', 'Shorter\n\nMy draft so far: Hi Ana!', 'tok'],
+            ['bare', 'skip', '', 'tok'], ['ben', 'send', 'Hi Ben', 'tok']])
 
     def test_close_both_sends_yes_for_each_close_only_ask(self):
         output = self.run_async(self.KIT_FIXTURE + '''
