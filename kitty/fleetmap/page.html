@@ -900,7 +900,7 @@ async function answerKit(entries, answer, text = '') {
         const query = new URLSearchParams(Object.entries(ask).filter(([, value]) => value !== null));
         const {token} = await request(`/api/confirm-answer?${query}`);
         const {woke} = await request('/api/answer', Object.assign({answer, text, token}, ask));
-        editing.delete(entry.key); drafts.delete(entry.key);
+        editing.delete(entry.key); drafts.delete(entry.key); drafts.delete(`${entry.key}:ask`);
         if (answer !== 'skip') rowNotes.set(kitNote(entry), {answered: true, bad: !woke,
           text: woke ? 'Kit is working on it' : 'Saved. Kit did not start. Its next timed run reads it.'});
       } catch (error) { rowNotes.set(kitNote(entry), {bad: true, text: error.message || String(error)}); }
@@ -914,22 +914,27 @@ function kitActions(entry, body) {
   const slack = () => link(entry.link.includes('slack.com') ? 'Open in Slack' : 'Open in Asana', entry.link);
   const owed = item.type === 'reply-owed' && !entry.done;
   if (owed && !answered(entry)) replyActions(entry, body, actions);
-  if (!owed && !answered(entry) && (entry.done || (item.ask && item.approval_id))) {
-    if (!entry.done) actions.append(button('Yes', () => answerKit([entry], 'yes')), button('No', () => answerKit([entry], 'no')));
-    if (!entry.done && item.override === true) actions.append(button('Override', () => answerKit([entry], 'override')));
-    actions.append(button(entry.done ? 'Follow up…' : 'Ask or change…', () => {
+  if (!answered(entry) && (entry.done || (item.ask && item.approval_id))) {
+    const askKey = `${entry.key}:ask`; // A reply row holds two texts: the draft and the request to Kit.
+    if (!entry.done && !owed) actions.append(button('Yes', () => answerKit([entry], 'yes')), button('No', () => answerKit([entry], 'no')));
+    if (!entry.done && !owed && item.override === true) actions.append(button('Override', () => answerKit([entry], 'override')));
+    actions.append(button(entry.done ? 'Follow up…' : owed ? 'Ask Kit first…' : 'Ask or change…', () => {
       editing.add(entry.key); render();
-      [...$('needs').querySelectorAll('input')].find(field => field.dataset.node === entry.key)?.focus();
+      [...$('needs').querySelectorAll('input')].find(field => field.dataset.node === askKey)?.focus();
     }));
     if (editing.has(entry.key)) {
       const input = html('input');
-      input.setAttribute('placeholder', entry.done ? 'ask a question, or say what to do next' : 'ask a question, or say what to change');
+      input.setAttribute('placeholder', entry.done ? 'ask a question, or say what to do next' : owed ? 'what Kit must do before you reply' : 'ask a question, or say what to change');
       input.setAttribute('aria-label', `Question or change for ${entry.title}`);
-      input.dataset.node = entry.key;
+      input.dataset.node = askKey;
       input.size = 40;
-      input.value = drafts.get(entry.key) || '';
-      input.addEventListener('input', () => drafts.set(entry.key, input.value));
-      const send = () => { if (input.value.trim()) answerKit([entry], 'edit', input.value); };
+      input.value = drafts.get(askKey) || '';
+      input.addEventListener('input', () => drafts.set(askKey, input.value));
+      const send = () => {
+        if (!input.value.trim()) return;
+        const mine = owed && drafts.get(entry.key)?.trim();
+        answerKit([entry], 'edit', mine ? `${input.value}\n\nMy draft so far: ${mine}` : input.value);
+      };
       input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) send(); });
       actions.append(input, button('Send', send));
     }
@@ -961,9 +966,7 @@ function replyActions(entry, body, actions) {
     box.value = drafts.get(entry.key) ?? item.draft;
     box.addEventListener('input', () => drafts.set(entry.key, box.value));
     body.append(box);
-    const send = button('Send as me', () => { if (box.value.trim()) answerKit([entry], 'send', box.value); });
-    if (!item.can_send) { send.disabled = true; send.title = 'Off for the first 3 workdays. Copy the text instead.'; }
-    actions.append(send, button('Copy', () => navigator.clipboard.writeText(box.value)));
+    actions.append(button('Send as me', () => { if (box.value.trim()) answerKit([entry], 'send', box.value); }), button('Copy', () => navigator.clipboard.writeText(box.value)));
   }
   actions.append(button('Skip', () => answerKit([entry], 'skip')));
 }

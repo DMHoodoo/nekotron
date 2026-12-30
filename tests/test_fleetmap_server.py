@@ -2,7 +2,6 @@ from __future__ import annotations
 
 """Exercise the fleet map over loopback without live collectors or terminals."""
 import contextlib
-from datetime import date
 import io
 import json
 import os
@@ -803,22 +802,21 @@ class FleetMapHTTP(unittest.TestCase):
         kit = self.json_request('/api/state')['kit']
         self.assertEqual([(row['result'], row['working']) for row in kit['done']], [('Moved it.', True)])
 
-    def test_a_reply_owed_sends_the_exact_text_from_the_start_day_and_skip_wakes_nothing(self):
+    def test_a_reply_owed_sends_the_exact_text_takes_a_request_to_kit_and_skip_wakes_nothing(self):
         answers = self.kit(type='reply-owed', draft='Hi Ana')
-        with patch('fleetmap.tickets.KIT_SEND_FROM', date.max):
-            self.assertFalse(self.json_request('/api/state')['kit']['mine'][0]['can_send'])
-            self.assertFalse(self.answer('send', text='Hi')['ok'])
-        with patch('fleetmap.tickets.KIT_SEND_FROM', date.min):
-            for body in ({'answer': 'yes'}, {'answer': 'edit', 'text': 'x'}, {'answer': 'send', 'text': ' '}):
-                self.assertFalse(self.answer(**body)['ok'])
-            self.assertFalse(answers.exists())
-            self.assertTrue(self.answer('send', text='Hi Ana!\nFriday')['woke'])
-            self.assertEqual(json.loads(answers.read_text())['text'], 'Hi Ana!\nFriday')
-            self.ledger(dict(self.item, draft=None, at='2999-01-01T00:00:00+00:00'))
-            self.assertFalse(self.answer('send', text='Hi')['ok'])
+        for body in ({'answer': 'yes'}, {'answer': 'edit', 'text': ' '}, {'answer': 'send', 'text': ' '}):
+            self.assertFalse(self.answer(**body)['ok'])
+        self.assertFalse(answers.exists())
+        self.assertTrue(self.answer('send', text='Hi Ana!\nFriday')['woke'])
+        self.assertEqual(json.loads(answers.read_text())['text'], 'Hi Ana!\nFriday')
+        self.ledger(dict(self.item, draft=None, at='2998-01-01T00:00:00+00:00'))
+        self.assertFalse(self.answer('send', text='Hi')['ok'])
+        self.assertTrue(self.answer('edit', text='Check the rate first')['woke'])
+        line = json.loads(answers.read_text().splitlines()[1])
+        self.assertEqual((line['answer'], line['text']), ('edit', 'Check the rate first'))
         self.assertEqual(self.answer('skip'), {'ok': True, 'woke': False})
         self.assertEqual(self.json_request('/api/state')['kit']['mine'], [])
-        self.assertEqual(len(self.wakes.read_text().splitlines()), 1)
+        self.assertEqual(len(self.wakes.read_text().splitlines()), 2)
 
     def test_a_failed_wake_keeps_the_answer(self):
         answers = self.kit()
